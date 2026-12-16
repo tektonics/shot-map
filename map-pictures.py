@@ -9,7 +9,7 @@ Run by get-maps.py after each download (restart the service afterwards: docker c
 
 Writes <folder>/config.json and <folder>/styles/light.json for every map in <maps>/pmtiles, with Project
 N.O.M.A.D.'s base map style (<maps>/nomad-base-styles.json, from its base assets), repeated once per map as
-N.O.M.A.D.'s Command Center does it. Also writes <folder>/styles/dark.json, the same map in Protomaps' dark
+N.O.M.A.D.'s Command Center does it, the world map (world.pmtiles) first so the states draw over it. Also writes <folder>/styles/dark.json, the same map in Protomaps' dark
 colours (map-dark-colors.json, beside this file) for night mode. Prints "changed" or "unchanged".
 """
 import argparse
@@ -22,18 +22,21 @@ COLOUR = re.compile(r"^(#|rgba?\()")
 
 
 MAP_FILE = re.compile(r"^(?P<name>.+?)(_\d{4}-\d{2})?\.pmtiles$")
+# The whole Earth at low detail (world.pmtiles, made by get-maps.py). Drawn first, under the states, as
+# N.O.M.A.D.'s Command Center does: drawn later, its land would cover the states' streets.
+WORLD = "world"
 
 
 def find_maps(maps_dir):
     """Every map in <maps_dir>/pmtiles, as {style source name: file name}: the file name without its month
-    (rhode_island_2025-12.pmtiles: rhode_island)."""
+    (rhode_island_2025-12.pmtiles: rhode_island). The world map first, then the states by name."""
     pmtiles = os.path.join(maps_dir, "pmtiles")
     found = {}
     for f in sorted(os.listdir(pmtiles)) if os.path.isdir(pmtiles) else []:
         m = MAP_FILE.match(f)
         if m and os.path.isfile(os.path.join(pmtiles, f)):
             found[m["name"]] = f  # the newest month wins: the names sort by month
-    return found
+    return dict(sorted(found.items(), key=lambda kv: (kv[0] != WORLD, kv[0])))
 
 
 def map_style(maps, maps_dir):
