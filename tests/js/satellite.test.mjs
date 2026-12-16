@@ -1,0 +1,172 @@
+// The satellite's rules (web/satellite.js): which picture times it takes from GIBS's answers (Loop, Now, Off), how it
+// asks, how GIBS's colours read back as temperatures, how those are drawn, and the fade near the ground.
+// Run: node --test tests/js/
+// satellite.js imports Cesium, which the page loads from its import map; here "cesium" is an empty module, since
+// none of these rules uses it.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
+
+registerHooks({
+  resolve: (specifier, context, next) => specifier === "cesium"
+    ? { url: "data:text/javascript,export {};", shortCircuit: true }
+    : next(specifier, context),
+});
+const { domainTimes, frameTimes, domainsUrl, tilesUrl, temperatures, cloudColor, cloudsOnly, fade, settled, PALETTE,
+  CLEAR, ASK_MS, SETTLE_MS, FADE, SATELLITES } = await import("../../web/satellite.js");
+const { timeParameter } = await import("../../web/live.js");
+
+const at = (iso) => Date.parse(iso);
+const hhmm = (times) => times.map((t) => timeParameter(t).slice(11, 16));
+// GIBS's DescribeDomains answer, as it gives it (GOES-East missed 19:20 and 19:30 that day).
+const answer = (domain) => "<Domains xmlns:ows='http://www.opengis.net/ows/1.1'><SpaceDomain><BoundingBox " +
+  "crs='urn:ogc:def:crs:EPSG::3857' minx='-20037508.342789' maxy='20037508.342789' maxx='20037508.342789' " +
+  "miny='-20037508.342789'/></SpaceDomain><DimensionDomain><ows:Identifier>time</ows:Identifier>" +
+  `<Domain>${domain}</Domain><Size>2</Size></DimensionDomain></Domains>`;
+const east = domainTimes(answer("2026-12-16T19:00:00Z/2026-12-16T19:10:00Z/PT10M,2026-12-16T19:40:00Z/2026-12-16T21:20:00Z/PT10M"));
+const west = domainTimes(answer("2026-12-16T18:50:00Z/2026-12-16T19:10:00Z/PT10M,2026-12-16T19:40:00Z/2026-12-16T19:40:00Z/PT10M," +
+  "2026-12-16T20:00:00Z/2026-12-16T21:10:00Z/PT10M"));
+
+test("reads the picture times out of GIBS's answer, periods and single times", () => {
+  assert.deepEqual(hhmm(east.slice(0, 4)), ["19:00", "19:10", "19:40", "19:50"]);
+  assert.equal(timeParameter(east.at(-1)), "2026-12-16T21:20:00Z");
+  assert.equal(east.length, 2 + 11);
+  assert.ok(west.includes(at("2026-12-16T19:40:00Z")) && !west.includes(at("2026-12-16T19:50:00Z")));
+  assert.deepEqual(domainTimes(answer("2026-12-16T20:00:00Z")), [at("2026-12-16T20:00:00Z")]);
+  assert.deepEqual(domainTimes(answer("2026-12-16T20:00:00Z/2026-12-16T21:00:00Z/PT1H")), [at("2026-12-16T20:00:00Z"), at("2026-12-16T21:00:00Z")]);
+  assert.deepEqual(domainTimes("<ExceptionReport/>"), []);
+  assert.deepEqual(domainTimes(answer("soon/later/PT10M")), []);
+});
+
+test("Loop: the past hour of the pictures both satellites have, back from the newest of them", () => {
+  // GOES-West is a picture behind: the newest both have is 21:10.
+  assert.deepEqual(hhmm(frameTimes("loop", east, west)), ["20:10", "20:20", "20:30", "20:40", "20:50", "21:00", "21:10"]);
+  // A time one of them misses is left out of the loop (it holds the picture before).
+  const gap = west.filter((t) => t !== at("2026-12-16T20:30:00Z"));
+  assert.deepEqual(hhmm(frameTimes("loop", east, gap)), ["20:10", "20:20", "20:40", "20:50", "21:00", "21:10"]);
+});
+
+test("Now: the newest both have; Off, or nothing in common: nothing", () => {
+  assert.deepEqual(hhmm(frameTimes("now", east, west)), ["21:10"]);
+  assert.deepEqual(frameTimes("off", east, west), []);
+  assert.deepEqual(frameTimes("now", east, []), []);
+  assert.deepEqual(frameTimes("loop"), []);
+});
+
+test("a new picture waits 5 minutes after GIBS first lists it, till all its tiles are there", () => {
+  assert.equal(SETTLE_MS, 5 * 60e3);
+  const seen = new Map(), now = at("2026-12-16T21:45:00Z");
+  const listed = east.filter((t) => t <= at("2026-12-16T21:10:00Z"));
+  // The first answer: all but the newest are taken at once.
+  assert.deepEqual(hhmm(settled(listed, seen, now).slice(-2)), ["20:50", "21:00"]);
+  // 2 minutes on, a newer one is listed too; 5 minutes on, 21:10 is taken; 7, 21:20.
+  assert.deepEqual(hhmm(settled(east, seen, now + 2 * 60e3).slice(-1)), ["21:00"]);
+  assert.deepEqual(hhmm(settled(east, seen, now + 5 * 60e3).slice(-1)), ["21:10"]);
+  assert.deepEqual(hhmm(settled(east, seen, now + 7 * 60e3).slice(-1)), ["21:20"]);
+  // Times GIBS no longer lists are forgotten.
+  settled(east.slice(1), seen, now + 9 * 60e3);
+  assert.ok(!seen.has(east[0]));
+});
+
+test("asks GIBS for the 3 hours before now, the same for every viewer in the same 2 minutes", () => {
+  const layer = SATELLITES[0].layer, now = at("2026-12-16T21:47:10Z");
+  assert.equal(domainsUrl(layer, now), "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/1.0.0/" +
+    "GOES-East_ABI_Band13_Clean_Infrared/default/GoogleMapsCompatible_Level6/all/2026-12-16T18:46:00Z--2026-12-16T21:46:00Z.xml");
+  assert.equal(domainsUrl(layer, now + 40e3), domainsUrl(layer, now));
+  assert.notEqual(domainsUrl(layer, now + ASK_MS), domainsUrl(layer, now));
+  assert.equal(tilesUrl(SATELLITES[1].layer, at("2026-12-16T21:10:00Z")), "https://gibs.earthdata.nasa.gov/wmts/epsg3857/" +
+    "best/GOES-West_ABI_Band13_Clean_Infrared/default/2026-12-16T21:10:00Z/GoogleMapsCompatible_Level6/{z}/{y}/{x}.png");
+});
+
+test("each satellite draws its own side of 106.2° W", () => {
+  const [e, w] = SATELLITES.map((s) => s.rectangle);
+  assert.equal(e[0], w[2]);
+  assert.ok(e[0] < -75.2 && e[0] > -137.2);  // between GOES-East's 75.2° W and GOES-West's 137.2° W
+  assert.ok(w[0] <= -155.5);  // Hawaii
+});
+
+// A tile: fn(x, y) gives each pixel's [r, g, b] (or [r, g, b, a]).
+function tile(width, height, fn) {
+  const rgba = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const [r, g, b, a = 255] = fn(x, y);
+    rgba.set([r, g, b, a], (y * width + x) * 4);
+  }
+  return rgba;
+}
+const colour = (t) => {  // GIBS's colour for t °C
+  const p = PALETTE.reduce((a, b) => Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a);
+  return [p.r, p.g, p.b];
+};
+// A patch of one grey, 6 pixels across, ringed by a colour, in a 10 by 10 tile.
+const ringed = (grey, ring) => tile(10, 10, (x, y) => x >= 2 && x < 8 && y >= 2 && y < 8 ? [grey, grey, grey] : ring);
+
+test("GIBS's colours read back as their temperatures", () => {
+  const coloured = PALETTE.filter((p) => !(p.r === p.g && p.g === p.b));
+  const temps = temperatures(tile(coloured.length, 1, (x) => [coloured[x].r, coloured[x].g, coloured[x].b]), coloured.length, 1);
+  coloured.forEach((p, i) => assert.ok(Math.abs(temps[i] - p.t) < 0.01, `${p.r},${p.g},${p.b}: ${temps[i]} for ${p.t}`));
+  // Off the satellite's disc: no temperature.
+  assert.ok(Number.isNaN(temperatures(tile(1, 1, () => [0, 0, 0, 0]), 1, 1)[0]));
+});
+
+test("a cloud's pale cyan edge, cyan blended with grey, reads as cyan's -20 °C, not the pink nearer to it", () => {
+  const [t] = temperatures(tile(1, 1, () => [157, 191, 194]), 1, 1);
+  assert.ok(t > -35 && t < -15, String(t));
+});
+
+test("a patch of grey reads as a storm top when dark red or pink rings it, else as ground and low clouds", () => {
+  const middle = 5 * 10 + 5;
+  // 102: -74.6 °C in a storm top, +18 °C on the ground.
+  assert.ok(Math.abs(temperatures(ringed(102, colour(-69.6)), 10, 10)[middle] - -74.6) < 1);
+  assert.ok(Math.abs(temperatures(ringed(102, [100, 100, 100]), 10, 10)[middle] - 17.9) < 1);
+  // 204: -78.6 °C in a storm top, ringed by pink; -18.85 °C, the lightest of the ground's greys, ringed by cyan.
+  assert.ok(Math.abs(temperatures(ringed(204, colour(-81)), 10, 10)[middle] - -78.6) < 1);
+  assert.ok(temperatures(ringed(196, colour(-19.4)), 10, 10)[middle] > -20);
+});
+
+test("a few sharp storm edges in a clear sky don't make it a storm top", () => {
+  // Clear ground (+18 °C) with one cloud edged in cyan and a two-pixel storm cell edged in dark red, where the
+  // ground's grey happens to agree with a storm top's.
+  const rgba = tile(40, 40, (x, y) => {
+    if (x >= 30 && y >= 30) return colour(-19.4);                       // the cloud's cyan edge, 10 by 10
+    if (y === 10 && (x === 10 || x === 11)) return colour(-69.6);        // the storm cell
+    return [102, 102, 102];
+  });
+  const temps = temperatures(rgba, 40, 40);
+  assert.ok(Math.abs(temps[0] - 17.9) < 1, String(temps[0]));
+});
+
+test("clear sky is see-through; clouds the colder the less see-through; the coldest tops tinted", () => {
+  assert.deepEqual(cloudColor(20), [0, 0, 0, 0]);
+  assert.deepEqual(cloudColor(CLEAR), [0, 0, 0, 0]);
+  assert.deepEqual(cloudColor(NaN), [0, 0, 0, 0]);
+  let last = 0;
+  for (let t = CLEAR - 1; t >= -95; t -= 1) {
+    const a = cloudColor(t)[3];
+    assert.ok(a >= last, `${t} °C`);
+    last = a;
+  }
+  const [r, g, b, a] = cloudColor(-75);
+  assert.ok(b > r && b > g && a > 200);
+  const [wr, wg, wb] = cloudColor(-45);
+  assert.ok(Math.min(wr, wg, wb) > 240);  // high cloud: white
+});
+
+test("a tile is drawn as clouds only", () => {
+  const rgba = tile(4, 1, (x) => [[60, 60, 60], colour(-40), colour(-60), [0, 0, 0, 0]][x]);
+  cloudsOnly(rgba, 4, 1);
+  assert.equal(rgba[3], 0);        // +34 °C ground: see-through
+  assert.ok(rgba[7] > 150);        // -40 °C cloud
+  assert.ok(rgba[11] >= rgba[7]);  // -60 °C: more so
+  assert.equal(rgba[15], 0);       // no picture
+});
+
+test("fades out from 150 km above the ground down to 15 km", () => {
+  assert.deepEqual(FADE, [15e3, 150e3]);
+  assert.equal(fade(12e6), 1);
+  assert.equal(fade(150e3), 1);
+  assert.ok(Math.abs(fade(Math.sqrt(15e3 * 150e3)) - 0.5) < 1e-9);
+  assert.equal(fade(15e3), 0);
+  assert.equal(fade(2500), 0);  // a town
+  assert.equal(fade(0), 0);
+});
