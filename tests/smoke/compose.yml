@@ -1,0 +1,22 @@
+# Smoke test (stack.sh): the stack of docker-compose.yml, laid over it, on the test data in SMOKE_DATA, with the
+# forecast download off. Its own image name and data, so a local run leaves a running Shot Map alone.
+services:
+  web:
+    image: ${SMOKE_IMAGE:-shot-map:dev}
+    environment:
+      FORECAST_DOWNLOAD: "off"
+    volumes:
+      - ${SMOKE_DATA:?}/forecast:/data
+    restart: "no"
+
+  map-pictures:
+    volumes:
+      - ${SMOKE_DATA:?}/map-pictures:/data:ro
+      - ${SMOKE_DATA:?}/maps:/maps:ro
+    restart: "no"
+
+  # As the person running the test, so its files can be deleted without root.
+  get-maps:
+    user: "${SMOKE_USER:?}"
+    volumes:
+      - ${SMOKE_DATA:?}:/data

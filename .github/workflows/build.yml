@@ -1,0 +1,70 @@
+# Builds the image, then smoke-tests it: grib2json on a GFS sample, and the running stack (web and map-pictures)
+# on a small test map. See tests/smoke/README.md.
+name: Build
+
+on:
+  pull_request:
+    paths:
+      - Dockerfile
+      - docker-compose.yml
+      - entrypoint.sh
+      - nginx.conf
+      - fetch.py
+      - map-pictures.py
+      - map-dark-colors.json
+      - web/**
+      # The smoke test runs get-maps (no download) to write the map settings.
+      - get-maps.py
+      - tests/smoke/**
+      - tests/fixtures/**
+      - .github/workflows/build.yml
+  # Every push to main, so main's build cache, which pull requests start from, stays fresh.
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Build and smoke test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # The cache keeps every stage (mode=max), the maven build of grib2json and Cesium's download included.
+      - name: Build the image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          tags: shot-map:dev
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: grib2json converts a GFS sample
+        run: tests/smoke/grib2json.sh shot-map:dev
+
+      - name: The stack serves the page and the map
+        env:
+          SMOKE_OUT: ${{ runner.temp }}/smoke
+        run: tests/smoke/stack.sh
+
+      - name: Keep the tiles and logs of a failed run
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoke
+          path: ${{ runner.temp }}/smoke
+          if-no-files-found: ignore
+          retention-days: 7
