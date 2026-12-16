@@ -1,5 +1,5 @@
-# Unit tests: the Python scripts (pytest, tests/unit) and the weather values the globe works out (Node's own test
-# runner, tests/js). No network: every download is faked. Runs on every pull request, with no path filter, so its
+# Unit tests: the Python scripts (pytest, tests/unit), and the weather values the globe works out and the radar's
+# time rules (Node's own test runner, tests/js). No network: every download is faked. Runs on every pull request, with no path filter, so its
 # checks can be required on main.
 name: Tests
 
