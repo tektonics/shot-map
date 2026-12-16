@@ -1,0 +1,47 @@
+# Dependabot: a pull request each week for anything pinned here that has a newer release.
+# Each release must be 7 days old first (cooldown), so a broken or hijacked release has time to be found and
+# pulled before it reaches this repo.
+version: 2
+updates:
+  # Actions in .github/workflows, pinned by commit SHA: Dependabot moves the SHA and its "# vX.Y.Z" comment.
+  # One pull request for all of them.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+
+  # The Dockerfile's FROM lines (debian, maven, nginx). Not its ARGs: Cesium and grib2json are moved by hand.
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+
+  # docker-compose.yml's image: lines (tileserver-gl, tag and digest; python for get-maps).
+  - package-ecosystem: "docker-compose"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    ignore:
+      # The web service's own image, built from the Dockerfile here; it isn't on any registry.
+      - dependency-name: "shot-map"
+
+  # tests/unit/requirements.txt: pytest and the four packages it needs, each pinned with its PyPI sha256 hashes.
+  # Dependabot rewrites a version and its --hash lines together. One pull request, as they move as a set.
+  - package-ecosystem: "pip"
+    directory: "/tests/unit"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    groups:
+      python-tests:
+        patterns: ["*"]
