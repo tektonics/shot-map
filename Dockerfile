@@ -27,7 +27,7 @@ RUN curl -sfL -o /cesium.tgz "https://registry.npmjs.org/cesium/-/cesium-$CESIUM
  && test -s /cesium/index.js && rm -rf /cesium-pkg /cesium.tgz
 
 # NOAA GRIB2 -> JSON converter that the forecast files are written with.
-FROM maven:3.9-eclipse-temurin-8 AS grib2json
+FROM maven:3.10.0-eclipse-temurin-27 AS grib2json
 COPY --from=src /grib2json /src
 WORKDIR /src
 RUN mvn -q -B package -DskipTests \
