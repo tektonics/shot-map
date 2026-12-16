@@ -3,9 +3,9 @@
 # newer ruff doesn't change the answer.
 # Run it here: docker run --rm -v "$PWD:/src:ro" -w /src ghcr.io/astral-sh/ruff:0.17.7 check --no-cache .
 
-# The oldest Python these scripts run on: 3.12, Alpine's python3 in the web image (fetch.py). get-maps.py and
-# map-pictures.py run on python:3.13-alpine. Syntax newer than 3.12 is reported as an error.
-target-version = "py312"
+# The oldest Python these scripts run on: 3.13, python:3.13-alpine (get-maps.py and map-pictures.py). fetch.py
+# runs on Alpine's python3 in the web image, 3.14. Syntax newer than 3.13 is reported as an error.
+target-version = "py313"
 
 [lint]
 # Mistakes rather than style: pyflakes (F: unused imports, undefined names), pycodestyle's errors that don't

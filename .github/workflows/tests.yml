@@ -23,9 +23,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The Pythons the scripts run on: fetch.py on the web image's (nginx:1.28-alpine's python3, 3.12),
+        # The Pythons the scripts run on: fetch.py on the web image's (nginx:1.30-alpine's python3, 3.14),
         # get-maps.py and map-pictures.py on python:3.13-alpine (docker-compose.yml).
-        python: ["3.12", "3.13"]
+        python: ["3.13", "3.14"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
