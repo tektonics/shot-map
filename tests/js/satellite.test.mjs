@@ -1,17 +1,35 @@
 // The satellite's rules (web/satellite.js): which picture times it takes from GIBS's answers (Loop, Now, Off), how it
-// asks, how GIBS's colours read back as temperatures, how those are drawn, and the fade near the ground.
-// Run: node --test tests/js/
-// satellite.js imports Cesium, which the page loads from its import map; here "cesium" is an empty module, since
-// none of these rules uses it.
+// asks, what it does with a picture with a tile that didn't load, how GIBS's colours read back as temperatures, how
+// those are drawn, and the fade near the ground. Run: node --test tests/js/
+// satellite.js imports Cesium, which the page loads from its import map; here "cesium" is a stand-in with only what
+// the satellite's picture layers need: a test raises a provider's errorEvent, as Cesium does for a tile that didn't
+// load.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 
+const CESIUM = `
+export class Event {
+  constructor() { this.listeners = []; }
+  addEventListener(fn) { this.listeners.push(fn); }
+  raiseEvent(...args) { for (const fn of this.listeners) fn(...args); }
+}
+export class UrlTemplateImageryProvider {
+  constructor({ url }) { this.url = url; this.errorEvent = new Event(); }
+  requestImage() {}
+}
+export class ImageryLayer { constructor(provider) { this.imageryProvider = provider; } }
+export class WebMercatorTilingScheme {}
+export class Credit {}
+export const Rectangle = { fromDegrees: () => ({}) };
+export const JulianDate = { toDate: (date) => date };
+`;
 registerHooks({
   resolve: (specifier, context, next) => specifier === "cesium"
-    ? { url: "data:text/javascript,export {};", shortCircuit: true }
+    ? { url: "data:text/javascript," + encodeURIComponent(CESIUM), shortCircuit: true }
     : next(specifier, context),
 });
+const { Event } = await import("cesium");
 const { domainTimes, frameTimes, domainsUrl, tilesUrl, temperatures, cloudColor, cloudsOnly, fade, settled, PALETTE,
   CLEAR, ASK_MS, SETTLE_MS, FADE, SATELLITES, MIN_AGE_MS, oldEnough, SatelliteLayer } =
   await import("../../web/satellite.js");
@@ -106,6 +124,135 @@ test("from a fresh page's first answer on, only pictures 40 minutes old, taken a
   await layer._ask();
   assert.deepEqual(hhmm(layer.wanted(at("2026-12-16T21:59:30Z"))), ["21:10"]);
   assert.deepEqual(hhmm(layer.wanted(at("2026-12-16T22:00:00Z"))), ["21:20"]);
+});
+
+// The globe (globe.js), as far as a live layer uses it: the picture layers on it (list), its clock at the present,
+// done() when it has every tile it needs, and draw() before each frame.
+function standInGlobe() {
+  const list = [];
+  const imageryLayers = {
+    layerAdded: new Event(),
+    add: (l) => list.push(l),
+    remove: (l) => list.includes(l) && list.splice(list.indexOf(l), 1),
+    contains: (l) => list.includes(l),
+    raiseToTop() {},
+  };
+  const scene = { globe: { tileLoadProgressEvent: new Event(), tilesLoaded: true }, preRender: new Event() };
+  const viewer = { imageryLayers, scene, clock: { onTick: new Event(), currentTime: new Date() },
+    camera: { positionCartographic: { height: 12e6 } } };
+  return { viewer, list, done: () => scene.globe.tileLoadProgressEvent.raiseEvent(0), draw: () => scene.preRender.raiseEvent() };
+}
+
+// A satellite layer on a stand-in globe at nowIso, after GIBS's first answer: both satellites every 10 minutes from
+// 19:40 to newestIso.
+async function onGlobe(t, mode, nowIso, newestIso) {
+  t.mock.timers.enable({ apis: ["Date", "setInterval"], now: at(nowIso) });
+  const domain = `2026-12-16T19:40:00Z/${newestIso}/PT10M`;
+  t.mock.method(globalThis, "fetch", async () => ({ ok: true, text: async () => answer(domain) }));
+  const layer = new SatelliteLayer({ mode }), globe = standInGlobe();
+  await layer._ask();
+  await layer.attach(globe);
+  return { layer, globe };
+}
+const failTile = (layer) => layer.imageryProvider.errorEvent.raiseEvent();  // as Cesium does for a tile's 404
+const timesOf = (frames) => hhmm(frames.map((f) => f.time));
+
+test("a picture with a tile that didn't load is never ready: Loop leaves it out, the one before standing in", async (t) => {
+  // 22:00: 21:30, the newest listed, counts as just listed; the loop ends at 21:20, 40 minutes old.
+  const { layer, globe } = await onGlobe(t, "loop", "2026-12-16T22:00:00Z", "2026-12-16T21:30:00Z");
+  const loop = ["20:20", "20:30", "20:40", "20:50", "21:00", "21:10", "21:20"];
+  assert.deepEqual(timesOf(layer.frames), loop);
+  const newest = layer.frames.at(-1);
+  failTile(newest.layers[1]);  // GOES-West's half of 21:20
+  globe.done();
+  assert.ok(!newest.ready);
+  assert.deepEqual(timesOf(layer.frames.filter((f) => f.ready)), loop.slice(0, -1));
+  // Two runs of the loop: it holds on 21:10.
+  let ms = 0;
+  t.mock.method(performance, "now", () => ms);
+  const drawn = new Set();
+  for (; ms < 13000; ms += 50) {
+    globe.draw();
+    drawn.add(layer.current);
+  }
+  assert.deepEqual(timesOf([...drawn].sort((a, b) => a.time - b.time)), loop.slice(0, -1));
+  // A tile of a picture already ready that doesn't load (the camera moved): it's left out too, till it's whole.
+  failTile(layer.frames[2].layers[0]);
+  globe.done();
+  assert.deepEqual(timesOf(layer.frames.filter((f) => f.ready)), ["20:20", "20:30", "20:50", "21:00", "21:10"]);
+  assert.deepEqual(timesOf(layer.frames), loop);  // still on the globe, till the next check asks for them again
+});
+
+test("a picture with holes is asked for again at the next 30-second check, not sooner, and joins once whole", async (t) => {
+  const { layer, globe } = await onGlobe(t, "loop", "2026-12-16T22:00:00Z", "2026-12-16T21:30:00Z");
+  const newest = layer.frames.at(-1), others = layer.frames.slice(0, -1);
+  const before = newest.layers, othersBefore = others.map((f) => f.layers);
+  failTile(before[0]);
+  globe.done();
+  // The globe's other moments (a picture ready, GIBS's answer, the clock, the menu) don't ask for it again.
+  layer._sync();
+  t.mock.timers.tick(29e3);
+  assert.equal(newest.layers, before);
+  t.mock.timers.tick(1e3);  // the check, 30 seconds after the page opened
+  assert.notEqual(newest.layers, before);
+  assert.equal(newest.layers.length, 2);
+  assert.ok(before.every((l) => !globe.list.includes(l)), "its old picture layers are dropped");
+  assert.ok(newest.layers.every((l) => globe.list.includes(l) && l.alpha === 0 && l.show), "new ones, see-through");
+  assert.ok(!newest.ready && !newest.holes);
+  assert.ok(others.every((f, i) => f.layers === othersBefore[i]), "the whole ones stay as they are");
+  // A late answer for a tile of the dropped layers doesn't count against the new ones.
+  failTile(before[1]);
+  assert.ok(!newest.holes);
+  globe.done();  // the new ones load whole
+  assert.ok(newest.ready);
+  assert.equal(layer.frames.filter((f) => f.ready).length, 7);
+  // Whole, it's asked for no more.
+  const whole = newest.layers;
+  t.mock.timers.tick(30e3);
+  assert.equal(newest.layers, whole);
+});
+
+test("Now: while the newest picture has holes, the one before stays on screen till it loads whole", async (t) => {
+  // 21:50: 21:10 is the newest 40 minutes old. 21:20, the newest listed, counts as just listed.
+  const { layer, globe } = await onGlobe(t, "now", "2026-12-16T21:50:00Z", "2026-12-16T21:20:00Z");
+  globe.done();
+  globe.draw();
+  assert.deepEqual(timesOf([layer.current]), ["21:10"]);
+  // 10 minutes on (the check every 30 seconds, GIBS asked every 2 minutes), 21:20 is 40 minutes old: asked for.
+  for (let s = 0; s < 600; s += 30) {
+    t.mock.timers.tick(30e3);
+    await new Promise((resolve) => setImmediate(resolve));  // GIBS's answer
+  }
+  assert.deepEqual(timesOf(layer.frames), ["21:10", "21:20"]);
+  const next = layer.frames.at(-1);
+  failTile(next.layers[0]);
+  globe.done();
+  globe.draw();
+  assert.ok(!next.ready);
+  assert.deepEqual(timesOf([layer.current]), ["21:10"]);
+  assert.deepEqual(timesOf(layer.frames), ["21:10", "21:20"]);
+  t.mock.timers.tick(30e3);  // asked for again
+  globe.draw();
+  assert.deepEqual(timesOf([layer.current]), ["21:10"]);
+  globe.done();  // and whole
+  globe.draw();
+  assert.deepEqual(timesOf([layer.current]), ["21:20"]);
+  assert.deepEqual(timesOf(layer.frames), ["21:20"]);  // the one before, no longer needed, dropped
+});
+
+test("hidden, a picture with holes isn't asked for again till it's shown", async (t) => {
+  const { layer, globe } = await onGlobe(t, "now", "2026-12-16T21:50:00Z", "2026-12-16T21:20:00Z");
+  const frame = layer.frames[0], before = frame.layers;
+  failTile(before[0]);
+  layer.show = false;  // the weather's switch
+  t.mock.timers.tick(60e3);
+  assert.equal(frame.layers, before);
+  layer.show = true;
+  assert.equal(frame.layers, before);
+  t.mock.timers.tick(30e3);
+  assert.notEqual(frame.layers, before);
+  globe.done();
+  assert.ok(frame.ready);
 });
 
 test("asks GIBS for the 3 hours before now, the same for every viewer in the same 2 minutes", () => {

@@ -70,8 +70,11 @@ export class LiveLayer {
   wanted(nowMs) { return []; }
   // its picture layers for one time, not on the globe yet;
   pictures(time) { return []; }
-  // and how strong the picture shown is drawn, from 0 to 1.
+  // how strong the picture shown is drawn, from 0 to 1;
   alpha() { return 1; }
+  // and whether a picture (frame) is whole, so ready once the globe has every tile it needs. The radar's always is,
+  // even with tiles that didn't load; the satellite's isn't if any didn't.
+  whole(frame) { return true; }
 
   get show() { return this._show; }
   set show(on) {  // off (the weather's switch): nothing drawn, no tiles asked for
@@ -111,18 +114,21 @@ export class LiveLayer {
         this._sync();
       }
     });
-    // Once the globe has every tile it needs, every picture on it is ready to be shown.
+    // Once the globe has every tile it needs, every picture on it that's whole is ready to be shown.
     scene.globe.tileLoadProgressEvent.addEventListener((queued) => {
       if (queued !== 0 || !scene.globe.tilesLoaded || !this.visible) return;
-      if (this.frames.every((f) => f.ready)) return;
-      for (const f of this.frames) f.ready = true;
+      if (this.frames.every((f) => f.ready || !this.whole(f))) return;
+      for (const f of this.frames) if (this.whole(f)) f.ready = true;
       this._sync();
     });
     this.near = clockNear();
     scene.preRender.addEventListener(() => this._draw());
-    setInterval(() => this._sync(), 30e3);  // the next picture
+    setInterval(() => this._check(), 30e3);
     this._sync();
   }
+
+  // Every 30 seconds: the next picture.
+  _check() { this._sync(); }
 
   // Adds the pictures the menu's choice and the time want, drops the others, and shows or hides them.
   _sync() {

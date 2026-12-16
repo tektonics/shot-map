@@ -12,6 +12,9 @@
 //   satellite took it) and GIBS has listed it for 5 minutes, from the moment the page opens: the newest shown is
 //   about 40 to 50 minutes old. Loop: the past hour of those both satellites have. Now: the newest.
 //   How they're shown, and only at the present: live.js, which it shares with the radar.
+// - A picture with a tile that still didn't load isn't whole, so never ready: the one before stands in, and Loop
+//   leaves it out. At the next 30-second check it's asked for again (new picture layers, all its tiles anew), till
+//   it loads whole.
 // - Fades out from 150 km above the ground down to 15 km: the pictures are about 2 km a pixel.
 // - Over the light map the clouds are drawn grey, else white clouds would hardly show on it.
 // Copyright 2026 Lono Collective. Licensed under Apache-2.0.
@@ -296,6 +299,35 @@ export class SatelliteLayer extends LiveLayer {
     super._sync();
   }
 
+  // A picture with holes (a tile that didn't load) isn't whole: never ready, so never shown.
+  whole(frame) { return !frame.holes; }
+
+  // Every 30 seconds, while it's shown: a picture with holes is asked for again, its picture layers dropped and new
+  // ones added, see-through till it's ready. Not sooner, so a tile GIBS is missing isn't asked for over and over.
+  _check() {
+    if (this.globe && this.visible) {
+      const layers = this.globe.viewer.imageryLayers;
+      for (const f of this.frames) {
+        if (!f.holes) continue;
+        for (const l of f.layers) layers.remove(l, true);
+        f.layers = this.pictures(f.time);
+        f.holes = false;
+        for (const l of f.layers) {
+          l.alpha = 0;
+          l.show = true;
+          layers.add(l);
+        }
+      }
+    }
+    super._check();
+  }
+
+  // For a picture provider's errorEvent: a tile of this picture layer didn't load, so its picture has holes.
+  _hole(layer) {
+    const frame = this.frames.find((f) => f.layers.includes(layer));
+    if (frame) [frame.holes, frame.ready] = [true, false];
+  }
+
   async _ask() {
     this.asked = Date.now();
     try {
@@ -328,8 +360,12 @@ export class SatelliteLayer extends LiveLayer {
       });
       const load = provider.requestImage.bind(provider);
       provider.requestImage = (x, y, level, request) => load(x, y, level, request)?.then(redraw);
-      provider.errorEvent.addEventListener(() => this._failed());
-      return new Cesium.ImageryLayer(provider, { rectangle: Cesium.Rectangle.fromDegrees(...s.rectangle) });
+      const layer = new Cesium.ImageryLayer(provider, { rectangle: Cesium.Rectangle.fromDegrees(...s.rectangle) });
+      provider.errorEvent.addEventListener(() => {
+        this._failed();
+        this._hole(layer);
+      });
+      return layer;
     });
   }
 }
