@@ -16,7 +16,9 @@ ARG CESIUM_SHA512
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates curl \
  && rm -rf /var/lib/apt/lists/*
 RUN git clone https://github.com/cambecc/grib2json.git /grib2json && git -C /grib2json checkout "$GRIB2JSON_COMMIT"
-# Cesium's ready-made build (Apache-2.0), checked against npm's checksum.
+# Cesium's ready-made build (Apache-2.0), checked against npm's checksum. The pipe in $(...) fails safe:
+# if openssl fails, got is empty and never matches the checksum, so the build stops.
+# hadolint ignore=DL4006
 RUN curl -sfL -o /cesium.tgz "https://registry.npmjs.org/cesium/-/cesium-$CESIUM_VERSION.tgz" \
  && got=$(openssl dgst -sha512 -binary /cesium.tgz | openssl base64 -A) \
  && { [ "$got" = "$CESIUM_SHA512" ] || { echo "cesium-$CESIUM_VERSION.tgz changed: $got" >&2; exit 1; }; } \
@@ -49,7 +51,7 @@ RUN chmod +x /app/entrypoint.sh /app/fetch.py \
  && printf 'window.MAP_START = null;\n' > /srv/web/config.js \
  && echo 'location ^~ /gl/ { return 404; }' > /etc/nginx/map.conf \
  && nginx -t \
- && "$JAVA_HOME/bin/java" -version 2>&1 | head -1
+ && "$JAVA_HOME/bin/java" -version
 VOLUME /data
 EXPOSE 80
 ENTRYPOINT ["/app/entrypoint.sh"]
