@@ -3,8 +3,9 @@
 A 3D globe ([Cesium](https://cesium.com/platform/cesiumjs/)) with NOAA's GFS weather forecast, drawn the way
 [earth.nullschool.net](https://earth.nullschool.net) draws it, over OpenStreetMap's maps and 3D buildings.
 
-- Maps: US states, from [Project N.O.M.A.D.'s](https://github.com/Crosstalk-Solutions/project-nomad-maps) state
-  extracts of the Protomaps basemap.
+- Maps: the whole Earth at low detail, with US states in full detail over it. The states are
+  [Project N.O.M.A.D.'s](https://github.com/Crosstalk-Solutions/project-nomad-maps) state extracts of the
+  Protomaps basemap; the world map is cut from Protomaps' planet build.
 - Made for laptops and desktops. Not laid out or tried on phones yet.
 
 ## Run it locally
@@ -18,7 +19,7 @@ You need Docker with Compose 2.24 or newer.
    cd shot-map
    ```
 
-2. Download one or more states' maps (see the list with `--list`):
+2. Download one or more states' maps (see the list with `--list`). This also makes the world map:
 
    ```bash
    docker compose run --rm get-maps --list
@@ -47,6 +48,10 @@ You need Docker with Compose 2.24 or newer.
 - `docker compose run --rm get-maps <state> [<state> ...]` downloads states. `all` downloads every state (about
   16 GB).
 - The first run also downloads N.O.M.A.D.'s base style, fonts and icons (10 MB).
+- `get-maps` also makes the world map (`world.pmtiles`, about 15 MB) if it isn't there yet: zoom 0 to 5 of
+  Protomaps' newest planet build, cut out with Protomaps' pmtiles tool. It's drawn under the states, so outside
+  them the globe still shows land, borders and names. If it can't be made, `get-maps` warns and the states still
+  draw; run it again to retry.
 - A state already downloaded is skipped. A newer month of a state replaces the old file.
 - After a download: `docker compose restart map-pictures`.
 - Run `get-maps` with no state to only rewrite the map settings from the files in `data/maps/pmtiles`.
@@ -159,7 +164,7 @@ In a `.env` file beside `docker-compose.yml`. All optional.
 | `Dockerfile` | Pins grib2json by commit and Cesium by version and checksum, builds grib2json (Java), serves with nginx |
 | `entrypoint.sh` | Writes `config.js` and the map pass-through from the settings, runs the downloader, starts nginx |
 | `fetch.py` | Downloads and converts forecast runs, keeps the newest |
-| `get-maps.py` | Downloads state maps and N.O.M.A.D.'s base style, fonts and icons, then runs `map-pictures.py` |
+| `get-maps.py` | Downloads state maps and N.O.M.A.D.'s base style, fonts and icons, makes the world map, then runs `map-pictures.py` |
 | `map-pictures.py` | Writes the map-pictures service's settings and its light and dark styles for every map in `data/maps` |
 | `map-dark-colors.json` | The dark colour for each colour of the light map style, read by `map-pictures.py` |
 | `map-dark-colors.py` | Makes `map-dark-colors.json` from Protomaps' colour lists (run by hand) |
@@ -180,7 +185,8 @@ In a `.env` file beside `docker-compose.yml`. All optional.
 - `forecast/runs/<run>/weather/...`: the installed forecast run. `forecast/weather` points at it.
 - `forecast/staging/`: a run being downloaded. It resumes after a restart.
 - `forecast/status.json`: feeds the status line.
-- `maps/pmtiles/`: the state maps.
+- `maps/pmtiles/`: the state maps, and the world map (`world.pmtiles`).
+- `maps/.pmtiles-<version>/`: Protomaps' pmtiles tool, which makes the world map.
 - `maps/nomad-base-styles.json`, `maps/basemaps-assets/`: N.O.M.A.D.'s base style, fonts and icons.
 - `map-pictures/`: the map-pictures service's settings, written by `map-pictures.py`.
 - One forecast run is about 860 MB on disk (300 MB of it the 1000 ft layer). During an update the next run is
@@ -197,5 +203,6 @@ In a `.env` file beside `docker-compose.yml`. All optional.
 - GFS data: NOAA, public domain.
 - Map data: © OpenStreetMap contributors (ODbL), in Protomaps' basemap, credited on the globe. N.O.M.A.D.'s state
   extracts are ODbL Produced Works.
+- Protomaps' pmtiles tool (makes the world map): BSD-3-Clause.
 - N.O.M.A.D.'s maps repository: MIT. Its fonts: SIL Open Font License. Its icons: MIT (tangrams/icons).
 - Map colours (light and dark): Protomaps' `@protomaps/basemaps`, BSD-3-Clause.
