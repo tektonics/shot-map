@@ -101,8 +101,9 @@ Map styles:
   coldest (storm tops, below about -50 °C) are icy blue to violet. Over the light map the clouds are grey.
 - It covers the Americas, the Atlantic, and the Pacific out to Hawaii and Alaska. It stops at the antimeridian
   (180°): GIBS's GOES-West pictures have gaps past it.
-- A picture every 10 minutes. GIBS has each about 20 to 40 minutes after it's taken; a new one is shown 5 minutes
-  after GIBS first lists it, once all its tiles are there.
+- A picture every 10 minutes. GIBS lists each about 20 to 30 minutes after it's taken, but some of its tiles go
+  missing on and off for a while after. So a picture is shown only once it's 40 minutes old and GIBS has listed it
+  for 5 minutes: the newest is about 40 to 50 minutes old.
 - It fades out from 150 km above the ground down to 15 km: the pictures are about 2 km a pixel.
 - Radar: NOAA's live US weather radar mosaic (MRMS base reflectivity), from NOAA nowCOAST's map service, partly
   see-through, over the clouds.

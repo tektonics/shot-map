@@ -6,9 +6,11 @@
 //   colder, so the higher, their tops; the coldest (below about -50 °C, storm tops) icy blue to violet.
 // - Each satellite draws where it's the nearer: GOES-East (75.2° W) east of 106.2° W, GOES-West (137.2° W) west of
 //   it to the antimeridian. The Americas, the Atlantic, and the Pacific out to Hawaii and Alaska.
-// - A picture every 10 minutes; GIBS has each about 20 to 40 minutes after it's taken. Every 2 minutes it asks GIBS
-//   which pictures it has (DescribeDomains), and takes a new one 5 minutes after GIBS first lists it, once all its
-//   tiles are there. Loop: the past hour of those both satellites have. Now: the newest.
+// - A picture every 10 minutes. GIBS lists each about 20 to 30 minutes after it's taken, but some of its tiles still
+//   go missing on and off for minutes after that (seen up to 36 minutes after it was taken). Every 2 minutes it asks
+//   GIBS which pictures it has (DescribeDomains). It uses a picture only once it's 40 minutes old (from when the
+//   satellite took it) and GIBS has listed it for 5 minutes, from the moment the page opens: the newest shown is
+//   about 40 to 50 minutes old. Loop: the past hour of those both satellites have. Now: the newest.
 //   How they're shown, and only at the present: live.js, which it shares with the radar.
 // - Fades out from 150 km above the ground down to 15 km: the pictures are about 2 km a pixel.
 // - Over the light map the clouds are drawn grey, else white clouds would hardly show on it.
@@ -21,7 +23,8 @@ const MATRIX = "GoogleMapsCompatible_Level6";  // zoom 0 to 6: about 2.4 km a pi
 const MAXIMUM_LEVEL = 6;
 export const ASK_MS = 2 * 60e3;          // how often it asks GIBS which pictures it has
 export const LOOK_BACK_MS = 3 * 3600e3;  // nothing older than this is shown
-export const SETTLE_MS = 5 * 60e3;       // GIBS lists a picture a few minutes before all its tiles are there
+export const MIN_AGE_MS = 40 * 60e3;     // a picture is used only once it's this old, from when the satellite took it
+export const SETTLE_MS = 5 * 60e3;       // and GIBS has listed it this long
 export const FADE = [15e3, 150e3];        // metres above the ground: gone below the first, whole above the second
 const LIGHT_GROUND = 0.6;               // over the light map the clouds are drawn this bright (grey), so they show
 const SPLIT = -106.2;                     // halfway between the two satellites
@@ -245,6 +248,11 @@ export function settled(times, seen, nowMs) {
   return times.filter((t) => nowMs - seen.get(t) >= SETTLE_MS);
 }
 
+// The times (ms) MIN_AGE_MS old or more at nowMs. GIBS's tiles go missing on and off till then.
+export function oldEnough(times, nowMs) {
+  return times.filter((t) => nowMs - t >= MIN_AGE_MS);
+}
+
 // One tile drawn again as clouds only. Cesium hands its tiles over already turned for the graphics card
 // (ImageBitmap); the same kind goes back, and the redraw doesn't care which way up it is.
 async function redraw(image) {
@@ -270,7 +278,9 @@ export class SatelliteLayer extends LiveLayer {
     this.lightGround = () => false;  // set in index.html: whether the light map is under it
   }
 
-  wanted() { return this.times ? frameTimes(this.mode, ...this.times) : []; }
+  // Of the times GIBS has listed for 5 minutes, those 40 minutes old at nowMs. Checked every 30 seconds (live.js),
+  // so a picture is taken as it turns 40 minutes old, between GIBS's answers too.
+  wanted(nowMs) { return this.times ? frameTimes(this.mode, ...this.times.map((t) => oldEnough(t, nowMs))) : []; }
 
   alpha() { return fade(this.globe.viewer.camera.positionCartographic.height); }
 

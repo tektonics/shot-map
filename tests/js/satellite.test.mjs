@@ -13,7 +13,8 @@ registerHooks({
     : next(specifier, context),
 });
 const { domainTimes, frameTimes, domainsUrl, tilesUrl, temperatures, cloudColor, cloudsOnly, fade, settled, PALETTE,
-  CLEAR, ASK_MS, SETTLE_MS, FADE, SATELLITES } = await import("../../web/satellite.js");
+  CLEAR, ASK_MS, SETTLE_MS, FADE, SATELLITES, MIN_AGE_MS, oldEnough, SatelliteLayer } =
+  await import("../../web/satellite.js");
 const { timeParameter } = await import("../../web/live.js");
 
 const at = (iso) => Date.parse(iso);
@@ -66,6 +67,45 @@ test("a new picture waits 5 minutes after GIBS first lists it, till all its tile
   // Times GIBS no longer lists are forgotten.
   settled(east.slice(1), seen, now + 9 * 60e3);
   assert.ok(!seen.has(east[0]));
+});
+
+test("a picture is used only once it's 40 minutes old, from when the satellite took it", () => {
+  assert.equal(MIN_AGE_MS, 40 * 60e3);
+  const now = at("2026-12-16T21:50:00Z");
+  assert.deepEqual(hhmm(oldEnough(east, now).slice(-1)), ["21:10"]);
+  assert.deepEqual(hhmm(oldEnough(east, now - 1).slice(-1)), ["21:00"]);
+  assert.deepEqual(oldEnough(east, at("2026-12-16T19:39:59Z")), []);
+});
+
+test("a picture 40 minutes old still waits till GIBS has listed it for 5 minutes", () => {
+  const seen = new Map(), now = at("2026-12-16T21:47:00Z"), late = at("2026-12-16T21:00:00Z");
+  settled(east.filter((t) => t !== late), seen, now);  // GIBS lists 21:00 only 2 minutes later, 49 minutes old
+  assert.ok(!oldEnough(settled(east, seen, now + 2 * 60e3), now + 2 * 60e3).includes(late));
+  assert.ok(!oldEnough(settled(east, seen, now + 6 * 60e3), now + 6 * 60e3).includes(late));
+  assert.ok(oldEnough(settled(east, seen, now + 7 * 60e3), now + 7 * 60e3).includes(late));
+});
+
+test("from a fresh page's first answer on, only pictures 40 minutes old, taken as they turn 40", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: at("2026-12-16T21:47:00Z") });
+  let domain = "2026-12-16T19:40:00Z/2026-12-16T21:20:00Z/PT10M";  // both satellites: the newest 27 minutes old
+  t.mock.method(globalThis, "fetch", async () => ({ ok: true, text: async () => answer(domain) }));
+  const layer = new SatelliteLayer({ mode: "now" });
+  await layer._ask();
+  // The first answer takes all but its newest as listed long ago, 21:10 too, but it's 37 minutes old.
+  assert.deepEqual(hhmm(layer.wanted(Date.now())), ["21:00"]);
+  // It turns 40 at 21:50, between GIBS's answers (21:47, 21:49, 21:51): the 30-second check takes it.
+  assert.deepEqual(hhmm(layer.wanted(at("2026-12-16T21:49:30Z"))), ["21:00"]);
+  assert.deepEqual(hhmm(layer.wanted(at("2026-12-16T21:50:00Z"))), ["21:10"]);
+  layer.setMode("loop");
+  assert.deepEqual(hhmm(layer.wanted(at("2026-12-16T21:50:00Z"))),
+    ["20:10", "20:20", "20:30", "20:40", "20:50", "21:00", "21:10"]);
+  // 21:20, first listed at 21:47, has been listed 5 minutes by 21:52, and turns 40 at 22:00.
+  layer.setMode("now");
+  domain = "2026-12-16T19:40:00Z/2026-12-16T21:30:00Z/PT10M";
+  t.mock.timers.setTime(at("2026-12-16T21:59:00Z"));
+  await layer._ask();
+  assert.deepEqual(hhmm(layer.wanted(at("2026-12-16T21:59:30Z"))), ["21:10"]);
+  assert.deepEqual(hhmm(layer.wanted(at("2026-12-16T22:00:00Z"))), ["21:20"]);
 });
 
 test("asks GIBS for the 3 hours before now, the same for every viewer in the same 2 minutes", () => {
