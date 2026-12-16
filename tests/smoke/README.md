@@ -32,16 +32,19 @@ shows only the world map's land, one bay and two roads.
 A pixel counts as changed when a channel differs by more than 32 of 255; the test fails when more than 1% of the
 pixels change. Measured:
 
-| Compared with the saved tile | Pixels changed (> 32) | Any difference at all |
+| Compared with the saved tile (made on a developer's machine) | Pixels changed (> 32) | Any difference |
 |---|---|---|
 | The same machine, two later starts | 0 | 7 pixels (0.003%), at most 8 of 255 |
-| World map drawn over the states (`map-pictures.py` order reversed) | 69,615 (26.6%) | |
+| GitHub's ubuntu-24.04 runner, two runs | 0 | mean 0.000 of 255 per channel |
+| World map drawn over the states (`map-pictures.py` order reversed) | 69,615 (26.6%) | mean 10.1 of 255 |
+| Icons or fonts not found (`map-pictures.py` paths broken) | no tile at all: the map service answers none | |
 
-Why 32 and 1%: the renderer is software (Mesa, in tileserver-gl's image), and it isn't exactly repeatable: a few
+Why 32 and 1%: the renderer is software (Mesa, in tileserver-gl's image) and isn't exactly repeatable: a few
 antialiased pixels shift by a few levels from one start to the next. The 32-level slack ignores that. The 1% limit
-sits far above that noise and far below the failure we test for, and catches what a smoke test is for: a missing
-map, layer, font or icon set, or the maps in the wrong order. It won't catch a small colour change; that's on
-purpose, so the test doesn't fail on renderer noise.
+sits far above that noise and far below the failure the test is for (the maps in the wrong order, or one missing).
+The other failures tried don't get as far as the comparison. It won't catch a small colour change; that's on
+purpose, so the test doesn't fail on renderer noise. The noise is measured on two machines only: if another runner
+draws differently, the `smoke` artifact's `light-diff.png` shows where.
 
 ## When the map is meant to change
 
