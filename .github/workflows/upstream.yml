@@ -1,0 +1,27 @@
+# Nightly check that the outside sources Shot Map downloads from still work: NOAA's GFS mirror, Protomaps'
+# builds, N.O.M.A.D.'s maps, and the pinned pmtiles tool, Cesium and grib2json. Pull-request checks never see
+# these break. scripts/check-upstream.py takes its URLs and pins from fetch.py, get-maps.py and the Dockerfile.
+# A failed scheduled run emails whoever last changed the cron line (GitHub's default); nothing else is sent.
+name: Upstream sources
+
+on:
+  schedule:
+    # 07:17 UTC: off the hour, when GitHub's scheduler is busiest, and hours after NOAA's 00z run is complete.
+    - cron: "17 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The runner's own Python 3 and git: the check uses only the standard library.
+      - name: Check every upstream source
+        run: python3 -I scripts/check-upstream.py
