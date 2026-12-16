@@ -85,7 +85,7 @@ Map styles:
 
 ## The globe
 
-- Layers, bottom to top: the map, the weather, the buildings.
+- Layers, bottom to top: the map, the weather, the radar, the buildings.
 - Buttons, top right: the stack folds or opens the Layers panel, the house goes back to the start, the globe shows
   the whole world, the needle turns north up, the moon turns night mode on or off.
 - The camera never looks higher than 15° below the horizon.
@@ -94,6 +94,14 @@ Map styles:
 - Buildings: zoom 15 outlines from the maps, raised to their height where the map has one and to a house's height
   where it hasn't. Not drawn from higher than 9 km.
 - The start: `START_LAT` and `START_LON`, else the middle of the most detailed map.
+- Radar, part of the weather: NOAA's live US weather radar mosaic (MRMS base reflectivity), from NOAA nowCOAST's
+  map service, partly see-through over the weather's colours. It's the one part that needs internet.
+- It covers the lower 48, Alaska, Hawaii and Puerto Rico.
+- Loop (the weather menu): the past hour, a picture every 5 minutes, played over and over, holding on the newest.
+  Every 5 minutes a newer picture is added and the oldest dropped (nowCOAST makes one about every 4).
+- A new picture joins the loop only once it has loaded, so the radar doesn't blink.
+- Radar shows only the present. When the clock is more than 30 minutes from now (the weather menu's steps, the
+  timeline), it hides and asks for nothing. "Now" brings it back.
 
 ## Night mode
 
@@ -114,7 +122,7 @@ Top right, under the buttons: one row for each layer, with an on/off switch.
 - Rows, top to bottom: Map, Buildings, Weather.
 - A layer that is off draws nothing and asks the server for nothing.
 - Map off: the plain dark ground.
-- Weather off: the colours, wind streaks, spot and grid hide, and the weather menu folds to one line.
+- Weather off: the colours, wind streaks, radar, spot and grid hide, and the weather menu folds to one line.
 - Each device remembers the switches and whether the panel is folded.
 - A new layer gets its own row: see `web/layers.js`.
 
@@ -129,6 +137,8 @@ Bottom left, as on earth.nullschool. Click "weather" to fold it.
 - Overlay: Wind, Temp, RH, Dew point, Wet bulb, Misery index (surface only), Wind power, Total precipitable water,
   Total cloud water, Mean sea-level pressure, or None. Dew point, wet bulb, misery index and wind power are worked
   out in the browser from the forecast's fields.
+- Radar: Loop (the past hour), Now (the newest picture) or Off, and the time of the picture shown. Off asks NOAA
+  for nothing: pick it on a computer without internet. "only at the present" when the clock is away from now.
 - Click the globe for the wind and the overlay's value at that spot (click a value for other units, × clears).
 - The menu's choices are remembered per device.
 
@@ -138,7 +148,7 @@ Top left: which run is shown, its age, and whether the last check reached NOAA.
 
 - Green left edge; amber when the forecast is 12 hours old or more, or the last check didn't reach NOAA; red when
   the forecast has run out or the server can't be reached.
-- A line for the map when it can't be drawn.
+- A line for the map, or the radar, when it can't be drawn.
 - Click it to shrink it to a tab; click the tab to open it. Remembered per device.
 
 ## Settings
@@ -174,6 +184,7 @@ In a `.env` file beside `docker-compose.yml`. All optional.
 | `web/layers.js` | The Layers panel: a row and an on/off switch for each layer |
 | `web/map.js` | The map layer: the map-pictures service's pictures, light or dark |
 | `web/weather.js` | The weather layer: overlays and wind streaks from the saved forecast |
+| `web/radar.js` | The radar: NOAA nowCOAST's live US radar, the past hour as a loop, only while the clock is at now |
 | `web/overlays.js`, `web/earth-colors.js` | What each overlay shows and its colours (Earth's scales, MIT: `web/LICENSE-earth.md`) |
 | `web/menu.js` | The weather menu |
 | `web/buildings.js`, `web/mvt.js` | The buildings, built in the browser from the maps' shapes |
@@ -201,6 +212,8 @@ In a `.env` file beside `docker-compose.yml`. All optional.
 - grib2json: MIT.
 - tileserver-gl (the map-pictures service): BSD-2-Clause, its own image.
 - GFS data: NOAA, public domain.
+- Radar: NOAA nowCOAST's map service, from NWS and OAR's MRMS mosaic. US government data; the service lists no
+  fees or access constraints and needs no key. Credited on the globe.
 - Map data: © OpenStreetMap contributors (ODbL), in Protomaps' basemap, credited on the globe. N.O.M.A.D.'s state
   extracts are ODbL Produced Works.
 - Protomaps' pmtiles tool (makes the world map): BSD-3-Clause.

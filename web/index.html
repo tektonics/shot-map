@@ -26,6 +26,7 @@ import * as Cesium from "cesium";
 import { Globe, startPlace } from "./globe.js";
 import { MapLayer } from "./map.js";
 import { WeatherLayer } from "./weather.js";
+import { RadarLayer } from "./radar.js";
 import { BuildingsLayer } from "./buildings.js";
 import { WeatherMenu } from "./menu.js";
 import { LayersPanel } from "./layers.js";
@@ -33,11 +34,11 @@ import { OVERLAYS, HEIGHTS } from "./overlays.js";
 import { StatusLine } from "./status.js";
 import { settings, switchOn, viewFromAddress, showView, keepViewInAddress } from "./settings.js";
 // In the page address: #view=lat,lon,height,heading,pitch (kept up to date as the view moves).
-// Also: ?layers=map,weather,buildings (which layers there are), ?at=lat,lon (another place than the start),
+// Also: ?layers=map,weather,radar,buildings (which layers there are), ?at=lat,lon (another place than the start),
 // ?view=town (planet, region, town or street), ?overlay=temp and ?height=sfc or ft1000 (the weather menu's first
 // choices), ?fps (frames per second, top right).
 const params = new URLSearchParams(location.search);
-const want = new Set((params.get("layers") || "map,weather,buildings").split(","));
+const want = new Set((params.get("layers") || "map,weather,radar,buildings").split(","));
 const globe = new Globe("globe", { msaa: Number(params.get("msaa")) || undefined });
 window.globe = globe;
 window.Cesium = Cesium;
@@ -83,7 +84,7 @@ if (map) {
   showNight();
   deviceDark.addEventListener("change", showNight);
 }
-let weather = null;
+let weather = null, radar = null;
 if (want.has("weather")) {
   const num = (name) => params.has(name) ? Number(params.get(name)) : undefined;
   const saved = settings.get("menu") || {};
@@ -99,13 +100,22 @@ if (want.has("weather")) {
   }
   await globe.add(weather);
   if (saved.animate === false && weather.animate) await weather.set({ animate: false });
-  window.menu = new WeatherMenu(globe, weather);
+  // Live radar, part of the weather (its switch, its menu), above its colours: from NOAA nowCOAST, so only with
+  // internet.
+  if (want.has("radar")) {
+    radar = new RadarLayer({ mode: saved.radar });
+    radar.show = weather.show;
+    weather.onChange(() => { radar.show = weather.show; });
+    await globe.add(radar);
+  }
+  window.menu = new WeatherMenu(globe, weather, radar);
 }
 const buildings = want.has("buildings") ? await globe.add(switched(new BuildingsLayer())) : null;
 // The Layers panel's rows, top to bottom.
 window.layersPanel = new LayersPanel(globe, [map, buildings, weather]);
 new StatusLine(globe.viewer.container, [
   () => map && map.show && map.problem || "",
+  () => radar && radar.visible && radar.problem || "",
 ]);
 if (params.has("fps")) {
   const fps = document.createElement("div");
