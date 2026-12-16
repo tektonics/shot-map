@@ -1,6 +1,6 @@
 # Lono Earth: the globe and its weather (earth) and the map drawer (map-pictures).
 # Copyright 2026 Lono Collective. Licensed under Apache-2.0.
-# Start: docker compose up -d --build, then open http://localhost:8710. Maps: see get-maps.py.
+# Start: docker compose up -d --build, then open http://localhost:8740. Maps: see get-maps.py.
 # Settings go in a .env file beside this one (see README.md).
 name: lono-earth
 
@@ -10,7 +10,7 @@ services:
     image: lono-earth:dev
     ports:
       # Only this computer by default. EARTH_BIND=0.0.0.0 opens it to the network.
-      - "${EARTH_BIND:-127.0.0.1}:${EARTH_PORT:-8710}:80"
+      - "${EARTH_BIND:-127.0.0.1}:${EARTH_PORT:-8740}:80"
     # Settings (README.md: Settings), if there's a .env file.
     env_file:
       - path: .env

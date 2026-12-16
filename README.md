@@ -37,7 +37,7 @@ You need Docker with Compose 2.24 or newer.
    docker compose up -d --build
    ```
 
-5. Open <http://localhost:8710>.
+5. Open <http://localhost:8740>.
 
 - The first forecast takes about 15 minutes to download. The status line, top left, counts the steps.
 - Stop: `docker compose down`. Everything downloaded stays in `data/`.
@@ -54,7 +54,7 @@ You need Docker with Compose 2.24 or newer.
 
 Two services draw the globe:
 
-- `earth`: the page, the forecast downloader and the web server, on port 8710.
+- `earth`: the page, the forecast downloader and the web server, on port 8740.
 - `map-pictures` (Lono Map Pictures): [tileserver-gl](https://github.com/maptiler/tileserver-gl)'s own image,
   unchanged, pinned by digest. It draws the maps as pictures for the globe and hands out their shapes for the
   buildings. It has no port of its own: `earth` passes `/gl/` to it.
@@ -143,7 +143,7 @@ In a `.env` file beside `docker-compose.yml`. All optional.
 | Setting | Default | |
 |---|---|---|
 | `START_LAT`, `START_LON` | unset | Where the globe opens, in decimal degrees, north and east positive |
-| `EARTH_PORT` | 8710 | The port Earth is on |
+| `EARTH_PORT` | 8740 | The port Earth is on |
 | `EARTH_BIND` | 127.0.0.1 | Who can open it: this computer only. `0.0.0.0` opens it to the network |
 | `CHECK_MINUTES` | 10 | How often to look for a new forecast run |
 | `MIN_HOURS_BETWEEN_RUNS` | 0 | Set to 12 or 24 to download less often on a metered connection |
