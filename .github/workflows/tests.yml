@@ -1,0 +1,53 @@
+# Unit tests: the Python scripts (pytest, tests/unit) and the weather values the globe works out (Node's own test
+# runner, tests/js). No network: every download is faked. Runs on every pull request, with no path filter, so its
+# checks can be required on main.
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    name: Python ${{ matrix.python }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        # The Pythons the scripts run on: fetch.py on the web image's (nginx:1.28-alpine's python3, 3.12),
+        # get-maps.py and map-pictures.py on python:3.13-alpine (docker-compose.yml).
+        python: ["3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install pytest
+        run: python -m pip install --require-hashes -r tests/unit/requirements.txt
+      - name: Test
+        run: python -m pytest
+
+  js:
+    name: JavaScript
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+      - name: Test
+        run: node --test tests/js/
