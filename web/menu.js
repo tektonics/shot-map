@@ -21,7 +21,6 @@ const CSS = `
 #wx-menu .it.dim { color: #5c5c5c; }
 #wx-menu .title { font-size: 16px; color: #fff; }
 #wx-menu .muted { color: #8a8a8a; }
-#wx-menu .run { white-space: nowrap; }  /* "run 12-16 12z +120 h" stays on one line */
 #wx-menu .spot { color: #ffe066; }
 #wx-menu canvas { vertical-align: middle; border-radius: 2px; cursor: pointer; }
 #wx-menu.folded .body, #wx-menu.off .body { display: none; }
@@ -184,7 +183,6 @@ export class WeatherMenu {
 
   render() {
     const w = this.weather, overlay = w.overlayDef, height = w.height;
-    const run = w.run ? `run ${w.run.ref.slice(5, 13).replace("T", " ")}z +${w.run.hours} h` : "";
     this.el.classList.toggle("off", !w.show);
     this.marker.show = Boolean(this.spot) && w.show;
     if (this.grid) this.grid.show = this.gridOn && w.show;
@@ -194,7 +192,7 @@ export class WeatherMenu {
           `${item("utc:0", "Local", { on: !this.utc })} ⇄ ${item("utc:1", "UTC", { on: this.utc })}`
         : `<span class="title" title="The weather is off: its switch is in Layers, top right">weather</span> ` +
           `&nbsp;<span class="muted">Weather off</span>`],
-      ["Data", `GFS / NCEP / US National Weather Service <span class="muted run">${run}</span>`],
+      ["Data", "GFS / NCEP / US National Weather Service"],
     ];
     if (overlay) {
       const u = this.unit(overlay.units);

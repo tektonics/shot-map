@@ -141,8 +141,7 @@ Top right, under the buttons: one row for each layer, with an on/off switch.
 
 Bottom left, as on earth.nullschool. Click "weather" to fold it.
 
-- Date of the weather shown (click for Local or UTC), the run it comes from, the overlay's colour scale (click for
-  other units).
+- Date of the weather shown (click for Local or UTC), the overlay's colour scale (click for other units).
 - Control: Now, « ‹ › » (a day or 3 hours back or on), Grid (the forecast's 1° points).
 - Animate: the wind streaks on or off. Height: surface or 1000 ft (dim when that step isn't downloaded yet).
 - Overlay: Wind, Temp, RH, Dew point, Wet bulb, Misery index (surface only), Wind power, Total precipitable water,
