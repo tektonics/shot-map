@@ -68,15 +68,27 @@ function wetBulb(t, rh) {  // Stull (2011): within about 1 °C for 5-99 % humidi
   return tc * Math.atan(0.151977 * Math.sqrt(r + 8.313659)) + Math.atan(tc + r) - Math.atan(r - 1.676331) +
          0.00391838 * r ** 1.5 * Math.atan(0.023101 * r) - 4.686035 + 273.15;
 }
-function misery(t, rh, speed) {  // feels-like: the US weather service's heat index when hot, wind chill when cold
+// The US weather service's heat index in °F, as its calculator works it out (heat1() in
+// https://www.wpc.ncep.noaa.gov/html/heatindex.shtml; the equations: .../html/heatindex_equation.shtml): Steadman's
+// simple formula, and above 79 °F Rothfusz's regression with the low and high humidity adjustments.
+function heatIndex(f, rh) {
+  const simple = 0.5 * (f + 61 + (f - 68) * 1.2 + rh * 0.094);
+  if (simple <= 79) return simple;
+  let hi = -42.379 + 2.04901523 * f + 10.14333127 * rh - 0.22475541 * f * rh - 0.00683783 * f * f -
+           0.05481717 * rh * rh + 0.00122874 * f * f * rh + 0.00085282 * f * rh * rh - 0.00000199 * f * f * rh * rh;
+  if (rh <= 13 && f >= 80 && f <= 112) hi -= (13 - rh) / 4 * Math.sqrt((17 - Math.abs(f - 95)) / 17);
+  else if (rh > 85 && f >= 80 && f <= 87) hi += (rh - 85) / 10 * (87 - f) / 5;
+  return hi;
+}
+// Feels-like, as Earth works it out: wind chill when cold and windy, else the heat index above 40 °F, else the air.
+function misery(t, rh, speed) {
   const f = t * 9 / 5 - 459.67, mph = speed * 2.236936;
   let out = f;
-  if (f >= 80) {
-    out = -42.379 + 2.04901523 * f + 10.14333127 * rh - 0.22475541 * f * rh - 0.00683783 * f * f -
-          0.05481717 * rh * rh + 0.00122874 * f * f * rh + 0.00085282 * f * rh * rh - 0.00000199 * f * f * rh * rh;
-  } else if (f <= 50 && mph > 3) {
+  if (f <= 50 && mph > 3) {
     const v = mph ** 0.16;
     out = 35.74 + 0.6215 * f - 35.75 * v + 0.4275 * f * v;
+  } else if (f > 40) {
+    out = heatIndex(f, rh);
   }
   return (out + 459.67) * 5 / 9;
 }
