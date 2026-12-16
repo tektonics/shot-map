@@ -33,3 +33,15 @@ updates:
     ignore:
       # The web service's own image, built from the Dockerfile here; it isn't on any registry.
       - dependency-name: "shot-map"
+
+  # tests/unit/requirements.txt: pytest and the four packages it needs, each pinned with its PyPI sha256 hashes.
+  # Dependabot rewrites a version and its --hash lines together. One pull request, as they move as a set.
+  - package-ecosystem: "pip"
+    directory: "/tests/unit"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    groups:
+      python-tests:
+        patterns: ["*"]
