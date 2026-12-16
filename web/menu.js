@@ -1,6 +1,6 @@
 // earth.nullschool's menu, bottom left: the date of the weather shown, its source, the colour scale, time steps,
 // the grid, wind streaks on or off, the height, the overlay, and the readings at a spot clicked on the globe.
-// As in Earth, clicking a value or the scale changes its units, and clicking "earth" folds the menu.
+// As in Earth, clicking a value or the scale changes its units, and clicking "weather" folds the menu.
 // This device remembers the choices (settings.js). While the weather is switched off (Layers panel), the menu is
 // folded to one line, and the spot and grid are hidden.
 import * as Cesium from "cesium";
@@ -18,7 +18,7 @@ const CSS = `
 #wx-menu .it:hover { background: rgba(255, 255, 255, 0.12); }
 #wx-menu .it.on { color: #fff; background: rgba(255, 255, 255, 0.2); }
 #wx-menu .it.dim { color: #5c5c5c; }
-#wx-menu .earth { font-size: 16px; color: #fff; }
+#wx-menu .title { font-size: 16px; color: #fff; }
 #wx-menu .muted { color: #8a8a8a; }
 #wx-menu .spot { color: #ffe066; }
 #wx-menu canvas { vertical-align: middle; border-radius: 2px; cursor: pointer; }
@@ -175,9 +175,9 @@ export class WeatherMenu {
     if (this.grid) this.grid.show = this.gridOn && w.show;
     const rows = [
       ["", w.show
-        ? `${item("fold", "earth", { title: "Fold or open the menu" })} &nbsp;<span>${this.dateText()}</span> ` +
+        ? `${item("fold", "weather", { title: "Fold or open the menu" })} &nbsp;<span>${this.dateText()}</span> ` +
           `${item("utc:0", "Local", { on: !this.utc })} ⇄ ${item("utc:1", "UTC", { on: this.utc })}`
-        : `<span class="earth" title="The weather is off: its switch is in Layers, top right">earth</span> ` +
+        : `<span class="title" title="The weather is off: its switch is in Layers, top right">weather</span> ` +
           `&nbsp;<span class="muted">Weather off</span>`],
       ["Data", `GFS / NCEP / US National Weather Service <span class="muted">${run}</span>`],
     ];
@@ -218,6 +218,6 @@ export class WeatherMenu {
       `<div class="r"><span class="k">${k === "" ? "" : k}</span><span class="v">${v}</span></div>`).join("") +
       (note ? `<div class="r"><span class="k"></span><span class="v muted">${note}</span></div>` : "") + "</div>";
     const fold = this.el.querySelector('[data-act="fold"]');
-    if (fold) fold.classList.add("earth");
+    if (fold) fold.classList.add("title");
   }
 }

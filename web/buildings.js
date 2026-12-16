@@ -1,6 +1,6 @@
 // The buildings layer: building outlines from the server's maps (zoom 15 of the PMTiles files), raised to
 // their height where the map has one (downtowns, mostly) and to a house's height where it hasn't.
-// The outlines come from Lono Map Pictures (/gl/data/<map>/...), from the most detailed map that has the tile.
+// The outlines come from the map-pictures service (/gl/data/<map>/...), from the most detailed map that has the tile.
 // Each map tile becomes one Cesium primitive, one draw call, built in this browser; only the tiles around
 // what the camera looks at are kept, and none are drawn from high up, so modest graphics keep up.
 import * as Cesium from "cesium";

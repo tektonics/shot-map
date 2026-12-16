@@ -1,25 +1,25 @@
 // The status line, top left: how old the forecast is and whether NOAA answered at the last check (fetch.py writes
-// /lono-status.json), and a line for the map when it can't be drawn.
+// /status-line.json), and a line for the map when it can't be drawn.
 // Green, amber or red down its left edge. A click shrinks it to a tab with the forecast's age and a warning sign
 // when something's wrong; a click on the tab opens it again. Remembered on this device.
 // Copyright 2026 Lono Collective. Licensed under Apache-2.0.
 import { settings } from "./settings.js";
 
 const CSS = `
-#lono-status { position: absolute; top: 8px; left: 8px; max-width: min(34em, calc(100% - 200px)); z-index: 3;
+#status-line { position: absolute; top: 8px; left: 8px; max-width: min(34em, calc(100% - 200px)); z-index: 3;
   padding: 6px 24px 6px 10px; color: #eee; background: rgba(0, 0, 0, 0.65); border-left: 4px solid #888;
   border-radius: 6px; cursor: pointer; font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
-#lono-status.ok { border-left-color: #57ab5a; }
-#lono-status.warn { border-left-color: #d4a72c; }
-#lono-status.bad { border-left-color: #e5534b; }
-#lono-status .shrink { position: absolute; top: 6px; right: 9px; color: #aaa; }
-#lono-status .tab { display: none; white-space: nowrap; }
-#lono-status.shrunk { padding-right: 10px; }
-#lono-status.shrunk > div, #lono-status.shrunk .shrink { display: none; }
-#lono-status.shrunk .tab { display: inline; }
-#lono-status.warn .sign { color: #d4a72c; }
-#lono-status.bad .sign { color: #e5534b; }
-#lono-status .extra { color: #bbb; }
+#status-line.ok { border-left-color: #57ab5a; }
+#status-line.warn { border-left-color: #d4a72c; }
+#status-line.bad { border-left-color: #e5534b; }
+#status-line .shrink { position: absolute; top: 6px; right: 9px; color: #aaa; }
+#status-line .tab { display: none; white-space: nowrap; }
+#status-line.shrunk { padding-right: 10px; }
+#status-line.shrunk > div, #status-line.shrunk .shrink { display: none; }
+#status-line.shrunk .tab { display: inline; }
+#status-line.warn .sign { color: #d4a72c; }
+#status-line.bad .sign { color: #e5534b; }
+#status-line .extra { color: #bbb; }
 `;
 
 function age(ms) {
@@ -44,10 +44,10 @@ export class StatusLine {
     document.head.appendChild(style);
     this.extras = extras;
     this.el = document.createElement("div");
-    this.el.id = "lono-status";
+    this.el.id = "status-line";
     this.el.setAttribute("role", "status");
     this.el.tabIndex = 0;
-    this.el.innerHTML = `<div class="forecast">Lono Earth: checking the forecast…</div><div class="extra"></div>
+    this.el.innerHTML = `<div class="forecast">Checking the forecast…</div><div class="extra"></div>
       <span class="shrink">▴</span><span class="tab"><span class="sign"></span><span class="short">Checking…</span> ▾</span>`;
     container.appendChild(this.el);
     this.forecast = this.el.querySelector(".forecast");
@@ -93,11 +93,11 @@ export class StatusLine {
   async refresh() {
     let r;
     try {
-      r = await fetch("/lono-status.json?t=" + Date.now());
+      r = await fetch("/status-line.json?t=" + Date.now());
     } catch (e) {
-      return this.show("Lono Earth: can't reach the server.", "bad", "Can't reach the server");
+      return this.show("Can't reach the server.", "bad", "Can't reach the server");
     }
-    if (r.status !== 200) return this.show("Lono Earth: no forecast yet. The server is getting its first one.", "warn", "No forecast yet");
+    if (r.status !== 200) return this.show("No forecast yet. The server is getting its first one.", "warn", "No forecast yet");
     let s;
     try { s = await r.json(); } catch (e) { return; }
     const now = Date.now();

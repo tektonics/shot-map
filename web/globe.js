@@ -4,7 +4,7 @@
 // Copyright 2026 Lono Collective. Licensed under Apache-2.0.
 import * as Cesium from "cesium";
 
-// The maps the server holds, most detailed first, from Lono Map Pictures: [{ name, bounds: [w, s, e, n], minzoom, maxzoom }].
+// The maps the server holds, most detailed first, from the map-pictures service: [{ name, bounds: [w, s, e, n], minzoom, maxzoom }].
 let mapList = null;
 export function serverMaps() {
   mapList ||= fetch("/gl/data.json").then((r) => r.ok ? r.json() : []).catch(() => []).then((list) => list
@@ -17,7 +17,7 @@ export function serverMaps() {
 // Where the globe opens: the start setting (START_LAT/START_LON, in config.js), else the middle of the most detailed
 // map the server holds, else nowhere in particular (the whole world is shown).
 export async function startPlace() {
-  const start = window.EARTH_START;
+  const start = window.MAP_START;
   if (start && Number.isFinite(start.lat) && Number.isFinite(start.lon)) return { lat: start.lat, lon: start.lon, from: "start" };
   const maps = await serverMaps();
   if (!maps.length) return null;

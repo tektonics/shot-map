@@ -1,26 +1,26 @@
-# Lono Earth: the globe and its weather (earth) and the map drawer (map-pictures).
+# Shot Map: the globe and its weather (web) and the map drawer (map-pictures).
 # Copyright 2026 Lono Collective. Licensed under Apache-2.0.
 # Start: docker compose up -d --build, then open http://localhost:8740. Maps: see get-maps.py.
 # Settings go in a .env file beside this one (see README.md).
-name: lono-earth
+name: shot-map
 
 services:
-  earth:
+  web:
     build: .
-    image: lono-earth:dev
+    image: shot-map:dev
     ports:
-      # Only this computer by default. EARTH_BIND=0.0.0.0 opens it to the network.
-      - "${EARTH_BIND:-127.0.0.1}:${EARTH_PORT:-8740}:80"
+      # Only this computer by default. WEB_BIND=0.0.0.0 opens it to the network.
+      - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-8740}:80"
     # Settings (README.md: Settings), if there's a .env file.
     env_file:
       - path: .env
         required: false
     volumes:
-      - ./data/earth:/data
+      - ./data/forecast:/data
     restart: unless-stopped
 
-  # Lono Map Pictures: tileserver-gl's own image, unchanged, pinned to the build tried with Earth. No port of its
-  # own: Earth passes /gl/ to it. Its settings (data/map-pictures) are written by get-maps.py.
+  # The map drawer: tileserver-gl's own image, unchanged, pinned to the build tried with this app. No port of its
+  # own: the web service passes /gl/ to it. Its settings (data/map-pictures) are written by get-maps.py.
   map-pictures:
     image: maptiler/tileserver-gl:v5.7.0@sha256:24d0364e1d40da0ae3fb3269f617c26e36a883ad4b7454e5c4064a8795bfc807
     volumes:
@@ -35,7 +35,7 @@ services:
     image: python:3.13-alpine
     profiles: ["tools"]
     environment:
-      EARTH_DATA: /data
+      DATA_DIR: /data
     volumes:
       - .:/app:ro
       - ./data:/data

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-Lono Earth fetcher: keeps the newest complete NOAA GFS forecast run on disk in the
-layout cambecc/earth reads, and points Earth's "current" layer at the step for now.
+Forecast downloader: keeps the newest complete NOAA GFS forecast run on disk in the
+layout cambecc/earth reads, and points the "current" layer at the step for now.
 Copyright 2026 Lono Collective. Licensed under Apache-2.0.
 
-Layout under $LONO_EARTH_DATA (default /data):
+Layout under $DATA_DIR (default /data):
   runs/<YYYYMMDDHH>/weather/YYYY/MM/DD/HHMM-<layer>-gfs-1.0.json   one complete run
   runs/<YYYYMMDDHH>/weather/current/current-<layer>-gfs-1.0.json   symlinks to the step for now
   weather -> runs/<YYYYMMDDHH>/weather                              switched only when a run is complete
@@ -23,14 +23,14 @@ import time
 import urllib.error
 import urllib.request
 
-DATA = os.environ.get("LONO_EARTH_DATA", "/data")
+DATA = os.environ.get("DATA_DIR", "/data")
 BASE = os.environ.get("GFS_BASE", "https://noaa-gfs-bdp-pds.s3.amazonaws.com").rstrip("/")
 LAST_HOUR = int(os.environ.get("GFS_LAST_HOUR", "384"))
 STEP_HOURS = 3
 CHECK_MINUTES = int(os.environ.get("CHECK_MINUTES", "10"))
 MIN_HOURS_BETWEEN_RUNS = int(os.environ.get("MIN_HOURS_BETWEEN_RUNS", "0"))
 G2J = os.environ.get("GRIB2JSON", "/app/grib2json/bin/grib2json")
-UA = "lono-earth/0.1"
+UA = "shot-map/0.1"
 
 # The GRIB files we take fields from: the index keys we download from each, and the Earth layer each GRIB
 # parameter (category, number) feeds. A run is installed once its main fields are in; "extra" fields that are
@@ -347,7 +347,7 @@ def point_current_at_now():
 
 def main():
     os.makedirs(os.path.join(DATA, "staging"), exist_ok=True)
-    log(f"Lono Earth fetcher starting (source {BASE}, check every {CHECK_MINUTES} min)")
+    log(f"Forecast downloader starting (source {BASE}, check every {CHECK_MINUTES} min)")
     once = "--once" in sys.argv
     while True:
         check_for_new_run()

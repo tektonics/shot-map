@@ -1,10 +1,10 @@
-// What this device remembers about Lono Earth (the layers' switches, the Layers panel and status line folded or
+// What this device remembers about Shot Map (the layers' switches, the Layers panel and status line folded or
 // not, the weather menu's choices), and the view kept in the page's address, so a link or a reload opens the same
 // place.
 // Copyright 2026 Lono Collective. Licensed under Apache-2.0.
 import * as Cesium from "cesium";
 
-const KEY = "lono-earth";
+const KEY = "shot-map";
 
 export const settings = {
   all() {

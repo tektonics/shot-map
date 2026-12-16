@@ -9,31 +9,31 @@
 import { settings, keepSwitch } from "./settings.js";
 
 const CSS = `
-#lono-layers { position: absolute; top: 44px; right: 8px; width: 300px; max-height: calc(100% - 130px); z-index: 3;
+#layers-panel { position: absolute; top: 44px; right: 8px; width: 300px; max-height: calc(100% - 130px); z-index: 3;
   display: flex; flex-direction: column; box-sizing: border-box; padding: 8px 10px 9px; border-radius: 6px;
   background: rgba(8, 8, 8, 0.78); color: #d8d8d8; font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
   user-select: none; }
-#lono-layers .head { display: flex; align-items: center; justify-content: space-between; padding: 0; border: 0;
+#layers-panel .head { display: flex; align-items: center; justify-content: space-between; padding: 0; border: 0;
   background: transparent; color: #fff; font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; cursor: pointer; }
-#lono-layers .head .arrow { color: #aaa; font-size: 13px; }
-#lono-layers.folded .rows { display: none; }
-#lono-layers .rows { display: flex; flex-direction: column; min-height: 0; margin-top: 4px; }
-#lono-layers .layer { flex: none; display: flex; flex-direction: column; border-top: 1px solid rgba(255, 255, 255, 0.08); }
-#lono-layers .layer.with-section { flex: 0 1 auto; min-height: 0; }
-#lono-layers .row { flex: none; display: flex; align-items: center; gap: 8px; padding: 5px 0; cursor: pointer; }
-#lono-layers .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
-#lono-layers .off .dot { opacity: 0.3; }
-#lono-layers .name { flex: none; width: 64px; color: #fff; }
-#lono-layers .off .name { color: #aaa; }
-#lono-layers .note { flex: 1; min-width: 0; overflow: hidden; color: #999; font-size: 12px; white-space: nowrap; text-overflow: ellipsis; }
-#lono-layers .switch { flex: none; position: relative; width: 34px; height: 18px; padding: 0; border: 0; border-radius: 9px;
+#layers-panel .head .arrow { color: #aaa; font-size: 13px; }
+#layers-panel.folded .rows { display: none; }
+#layers-panel .rows { display: flex; flex-direction: column; min-height: 0; margin-top: 4px; }
+#layers-panel .layer { flex: none; display: flex; flex-direction: column; border-top: 1px solid rgba(255, 255, 255, 0.08); }
+#layers-panel .layer.with-section { flex: 0 1 auto; min-height: 0; }
+#layers-panel .row { flex: none; display: flex; align-items: center; gap: 8px; padding: 5px 0; cursor: pointer; }
+#layers-panel .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+#layers-panel .off .dot { opacity: 0.3; }
+#layers-panel .name { flex: none; width: 64px; color: #fff; }
+#layers-panel .off .name { color: #aaa; }
+#layers-panel .note { flex: 1; min-width: 0; overflow: hidden; color: #999; font-size: 12px; white-space: nowrap; text-overflow: ellipsis; }
+#layers-panel .switch { flex: none; position: relative; width: 34px; height: 18px; padding: 0; border: 0; border-radius: 9px;
   background: #555; cursor: pointer; }
-#lono-layers .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 12px; height: 12px;
+#layers-panel .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 12px; height: 12px;
   border-radius: 50%; background: #fff; transition: left 0.15s; }
-#lono-layers .switch[aria-checked="true"] { background: #57ab5a; }
-#lono-layers .switch[aria-checked="true"]::after { left: 19px; }
-#lono-layers .section { display: flex; flex-direction: column; min-height: 0; margin: 0 0 4px 16px; }
-#lono-layers .off .section { display: none; }
+#layers-panel .switch[aria-checked="true"] { background: #57ab5a; }
+#layers-panel .switch[aria-checked="true"]::after { left: 19px; }
+#layers-panel .section { display: flex; flex-direction: column; min-height: 0; margin: 0 0 4px 16px; }
+#layers-panel .off .section { display: none; }
 `;
 
 const el = (tag, props = {}, ...children) => {
@@ -55,7 +55,7 @@ export class LayersPanel {
       el("span", { textContent: "Layers" }), this.arrow);
     this.head.addEventListener("click", () => this.fold());
     this.list = el("div", { className: "rows" });
-    this.el = el("div", { id: "lono-layers" }, this.head, this.list);
+    this.el = el("div", { id: "layers-panel" }, this.head, this.list);
     globe.viewer.container.appendChild(this.el);
     this.button = globe.addButton("layers", "Layers", () => this.fold(), { first: true });
     this.setFolded(settings.get("layersFolded") === true);

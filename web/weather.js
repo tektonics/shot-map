@@ -1,4 +1,4 @@
-// The weather layer: Lono Earth's saved GFS forecast on the globe, drawn the way earth.nullschool draws it.
+// The weather layer: the saved GFS forecast on the globe, drawn the way earth.nullschool ("Earth") draws it.
 // - A colour overlay (temperature to start with; see overlays.js) lies on the ground over the map.
 // - Wind streaks: grey lines that fade behind moving particles, as in Earth, but floating a little above the
 //   ground and the buildings, so they stay visible when the view is tilted into a town.
@@ -6,7 +6,7 @@
 //   forecast for that time (the clock dragged before the run, say), the colours and streaks are hidden
 //   rather than showing another time's weather.
 // - Two heights: the surface and about 1000 ft up (HEIGHTS in overlays.js).
-// - Switched off in the Layers panel, the colours and streaks hide and no forecast step is loaded; the earth menu
+// - Switched off in the Layers panel, the colours and streaks hide and no forecast step is loaded; the weather menu
 //   folds (menu.js).
 import * as Cesium from "cesium";
 import { OVERLAY_ALPHA, OVERLAY_ALPHA_CLOSE, STREAK_ALPHA, STREAK_MAX_SPEED } from "./earth-colors.js";

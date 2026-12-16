@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Downloads US state maps for Lono Earth, with the base style, fonts and icons they're drawn with, then writes
-Lono Map Pictures' settings (map-pictures.py).
+"""Downloads US state maps for Shot Map, with the base style, fonts and icons they're drawn with, then writes
+the map-pictures service's settings (map-pictures.py).
 Copyright 2026 Lono Collective. Licensed under Apache-2.0.
 
 The maps are Project N.O.M.A.D.'s state extracts of the Protomaps basemap (OpenStreetMap data, ODbL), listed in
@@ -12,7 +12,7 @@ N.O.M.A.D.'s map collections. Through Docker (nothing else to install):
     docker compose run --rm get-maps                   # only rewrite the settings from the maps already here
 
 Then: docker compose restart map-pictures. A state already downloaded is skipped; a newer month of it replaces
-the old file. Files go to data/maps (EARTH_DATA/maps inside Docker).
+the old file. Files go to data/maps (DATA_DIR/maps inside Docker).
 """
 import json
 import os
@@ -24,12 +24,12 @@ import urllib.error
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DATA = os.environ.get("EARTH_DATA") or os.path.join(HERE, "data")
+DATA = os.environ.get("DATA_DIR") or os.path.join(HERE, "data")
 MAPS = os.path.join(DATA, "maps")
 LIST_URL = os.environ.get("NOMAD_MAPS_LIST",
                           "https://raw.githubusercontent.com/Crosstalk-Solutions/project-nomad/main/collections/maps.json")
 BASE_ASSETS_URL = "https://raw.githubusercontent.com/Crosstalk-Solutions/project-nomad-maps/master/base-assets.tar.gz"
-UA = {"User-Agent": "lono-earth/0.1"}
+UA = {"User-Agent": "shot-map/0.1"}
 MONTH = re.compile(r"^(?P<name>.+?)_\d{4}-\d{2}\.pmtiles$")
 
 

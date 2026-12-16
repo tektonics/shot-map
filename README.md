@@ -1,4 +1,4 @@
-# Lono Earth
+# Shot Map
 
 A 3D globe ([Cesium](https://cesium.com/platform/cesiumjs/)) with NOAA's GFS weather forecast, drawn the way
 [earth.nullschool.net](https://earth.nullschool.net) draws it, over OpenStreetMap's maps and 3D buildings.
@@ -14,8 +14,8 @@ You need Docker with Compose 2.24 or newer.
 1. Get the code:
 
    ```bash
-   git clone https://github.com/tektonics/lono-earth.git
-   cd lono-earth
+   git clone https://github.com/tektonics/shot-map.git
+   cd shot-map
    ```
 
 2. Download one or more states' maps (see the list with `--list`):
@@ -54,10 +54,10 @@ You need Docker with Compose 2.24 or newer.
 
 Two services draw the globe:
 
-- `earth`: the page, the forecast downloader and the web server, on port 8740.
-- `map-pictures` (Lono Map Pictures): [tileserver-gl](https://github.com/maptiler/tileserver-gl)'s own image,
+- `web`: the page, the forecast downloader and the web server, on port 8740.
+- `map-pictures`: [tileserver-gl](https://github.com/maptiler/tileserver-gl)'s own image,
   unchanged, pinned by digest. It draws the maps as pictures for the globe and hands out their shapes for the
-  buildings. It has no port of its own: `earth` passes `/gl/` to it.
+  buildings. It has no port of its own: `web` passes `/gl/` to it.
 
 Map styles:
 
@@ -95,7 +95,7 @@ Map styles:
 The moon button, top right, switches between the light map and the dark map.
 
 - The dark map uses lighter names than Protomaps' own, so names and road shields read as well as on the light map.
-- At first, Earth follows the device's own light or dark setting, also when it changes while Earth is open.
+- At first, the map follows the device's own light or dark setting, also when it changes while the page is open.
 - Once the moon is pressed, each device remembers its choice instead.
 - While it switches, the old map stays under the new one until the new one has loaded.
 - The dark colours are in `map-dark-colors.json`, made by `map-dark-colors.py` from Protomaps' colour lists
@@ -115,7 +115,7 @@ Top right, under the buttons: one row for each layer, with an on/off switch.
 
 ## Weather menu
 
-Bottom left, as on earth.nullschool. Click "earth" to fold it.
+Bottom left, as on earth.nullschool. Click "weather" to fold it.
 
 - Date of the weather shown (click for Local or UTC), the run it comes from, the overlay's colour scale (click for
   other units).
@@ -143,13 +143,13 @@ In a `.env` file beside `docker-compose.yml`. All optional.
 | Setting | Default | |
 |---|---|---|
 | `START_LAT`, `START_LON` | unset | Where the globe opens, in decimal degrees, north and east positive |
-| `EARTH_PORT` | 8740 | The port Earth is on |
-| `EARTH_BIND` | 127.0.0.1 | Who can open it: this computer only. `0.0.0.0` opens it to the network |
+| `WEB_PORT` | 8740 | The port the page is on |
+| `WEB_BIND` | 127.0.0.1 | Who can open it: this computer only. `0.0.0.0` opens it to the network |
 | `CHECK_MINUTES` | 10 | How often to look for a new forecast run |
 | `MIN_HOURS_BETWEEN_RUNS` | 0 | Set to 12 or 24 to download less often on a metered connection |
 | `GFS_LAST_HOUR` | 384 | How far ahead to keep, in hours |
 | `GFS_BASE` | NOAA's Amazon mirror | Another GFS mirror with the same layout |
-| `EARTH_FETCH` | on | `off`: no downloads, for a second copy that reads another's `data/earth` |
+| `FORECAST_DOWNLOAD` | on | `off`: no downloads, for a second copy that reads another's `data/forecast` |
 
 ## Files
 
@@ -160,14 +160,14 @@ In a `.env` file beside `docker-compose.yml`. All optional.
 | `entrypoint.sh` | Writes `config.js` and the map pass-through from the settings, runs the downloader, starts nginx |
 | `fetch.py` | Downloads and converts forecast runs, keeps the newest |
 | `get-maps.py` | Downloads state maps and N.O.M.A.D.'s base style, fonts and icons, then runs `map-pictures.py` |
-| `map-pictures.py` | Writes Lono Map Pictures' settings and its light and dark styles for every map in `data/maps` |
+| `map-pictures.py` | Writes the map-pictures service's settings and its light and dark styles for every map in `data/maps` |
 | `map-dark-colors.json` | The dark colour for each colour of the light map style, read by `map-pictures.py` |
 | `map-dark-colors.py` | Makes `map-dark-colors.json` from Protomaps' colour lists (run by hand) |
 | `nginx.conf` | Web server: no visitor logs, browsers always check for newer files (Cesium is kept for good) |
 | `web/index.html` | The page: puts the layers on the globe |
 | `web/globe.js` | The Cesium viewer, the one clock, the buttons, the tilt limit, where the globe opens |
 | `web/layers.js` | The Layers panel: a row and an on/off switch for each layer |
-| `web/map.js` | The map layer: Lono Map Pictures' pictures, light or dark |
+| `web/map.js` | The map layer: the map-pictures service's pictures, light or dark |
 | `web/weather.js` | The weather layer: overlays and wind streaks from the saved forecast |
 | `web/overlays.js`, `web/earth-colors.js` | What each overlay shows and its colours (Earth's scales, MIT: `web/LICENSE-earth.md`) |
 | `web/menu.js` | The weather menu |
@@ -177,22 +177,23 @@ In a `.env` file beside `docker-compose.yml`. All optional.
 
 ## Data (`data/`)
 
-- `earth/runs/<run>/weather/...`: the installed forecast run. `earth/weather` points at it.
-- `earth/staging/`: a run being downloaded. It resumes after a restart.
-- `earth/status.json`: feeds the status line.
+- `forecast/runs/<run>/weather/...`: the installed forecast run. `forecast/weather` points at it.
+- `forecast/staging/`: a run being downloaded. It resumes after a restart.
+- `forecast/status.json`: feeds the status line.
 - `maps/pmtiles/`: the state maps.
 - `maps/nomad-base-styles.json`, `maps/basemaps-assets/`: N.O.M.A.D.'s base style, fonts and icons.
-- `map-pictures/`: Lono Map Pictures' settings, written by `map-pictures.py`.
+- `map-pictures/`: the map-pictures service's settings, written by `map-pictures.py`.
 - One forecast run is about 860 MB on disk (300 MB of it the 1000 ft layer). During an update the next run is
   staged next to it.
 
 ## Licenses
 
-- Lono Earth's own files: Apache-2.0 (`LICENSE`).
-- Cesium: Apache-2.0 (`/srv/earth/cesium/<version>/LICENSE.md` in the image).
+- This app's own files: Apache-2.0 (`LICENSE`). Most started as the Lono Collective's Lono Earth and keep its
+  copyright notice.
+- Cesium: Apache-2.0 (`/srv/web/cesium/<version>/LICENSE.md` in the image).
 - Colour scales and helpers from cambecc/earth: MIT (`web/LICENSE-earth.md`).
 - grib2json: MIT.
-- tileserver-gl (Lono Map Pictures): BSD-2-Clause, its own image.
+- tileserver-gl (the map-pictures service): BSD-2-Clause, its own image.
 - GFS data: NOAA, public domain.
 - Map data: © OpenStreetMap contributors (ODbL), in Protomaps' basemap, credited on the globe. N.O.M.A.D.'s state
   extracts are ODbL Produced Works.

@@ -83,7 +83,7 @@ export function ringArea(ring) {
   return sum / 2;
 }
 
-// The tile, unpacked if it came gzip-packed. Lono Map Pictures always packs its tiles and says so in a header
+// The tile, unpacked if it came gzip-packed. The map-pictures service always packs its tiles and says so in a header
 // (Content-Encoding) that makes the browser unpack them. Where something on the way drops that header, the
 // packed bytes arrive as they are: read as a tile, they give "unknown field type 3" (the 3 is gzip's "made on
 // Unix" byte). No map tile starts with gzip's first two bytes, so they tell the two apart.

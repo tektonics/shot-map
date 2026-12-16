@@ -20,7 +20,7 @@ import sys
 
 COLOUR = re.compile(r"^(#|rgba?\()")
 
-# Protomaps' dark names are dim grey on near-black, hard to read on Earth's tilted globe. Lighter, by name kind:
+# Protomaps' dark names are dim grey on near-black, hard to read on the tilted globe. Lighter, by name kind:
 LIGHTER = {
     "city_label": "#a6a6a6",         # towns and cities (Protomaps: #7a7a7a)
     "roads_label_major": "#9a9a9a",  # highways and main roads, and the numbers on road shields (#666666)

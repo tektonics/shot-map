@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Writes the settings of Lono Map Pictures, the tileserver-gl service that draws the server's maps as picture
-tiles for Lono Earth (and serves their shapes, for Earth's 3D buildings).
+"""Writes the settings of the map-pictures service (tileserver-gl), which draws the server's maps as picture tiles
+for the globe (and serves their shapes, for the 3D buildings).
 Copyright 2026 Lono Collective. Licensed under Apache-2.0.
 
 Run by get-maps.py after each download (restart the service afterwards: docker compose restart map-pictures):
@@ -10,7 +10,7 @@ Run by get-maps.py after each download (restart the service afterwards: docker c
 Writes <folder>/config.json and <folder>/styles/light.json for every map in <maps>/pmtiles, with Project
 N.O.M.A.D.'s base map style (<maps>/nomad-base-styles.json, from its base assets), repeated once per map as
 N.O.M.A.D.'s Command Center does it. Also writes <folder>/styles/dark.json, the same map in Protomaps' dark
-colours (map-dark-colors.json, beside this file) for Earth's night mode. Prints "changed" or "unchanged".
+colours (map-dark-colors.json, beside this file) for night mode. Prints "changed" or "unchanged".
 """
 import argparse
 import json

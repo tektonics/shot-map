@@ -1,5 +1,5 @@
 // The map layer: the server's maps (every PMTiles file it holds) as picture tiles, drawn on the server by
-// tileserver-gl (Lono Map Pictures) with Project N.O.M.A.D.'s map style. Night mode asks for the same map in
+// tileserver-gl (the map-pictures service) with Project N.O.M.A.D.'s map style. Night mode asks for the same map in
 // Protomaps' dark colours (map-pictures.py writes both styles).
 // Copyright 2026 Lono Collective. Licensed under Apache-2.0.
 import * as Cesium from "cesium";
@@ -35,8 +35,8 @@ export class MapLayer {
   async attach(globe) {
     const maps = await serverMaps();
     if (!maps.length) {
-      this.problem = "Map: none to show. Is Lono Map Pictures running, and has get-maps.py downloaded a map?";
-      throw new Error("no maps from Lono Map Pictures");
+      this.problem = "Map: none to show. Is the map-pictures service running, and has get-maps.py downloaded a map?";
+      throw new Error("no maps from the map-pictures service");
     }
     this.globe = globe;
     this.imagery = this._add(0);  // under every other picture layer
@@ -59,7 +59,7 @@ export class MapLayer {
     provider.errorEvent.addEventListener((e) => {
       failed++;
       this.status = `Map: ${failed} tiles failed`;
-      this.problem = "Map: some of it didn't load. Is Lono Map Pictures running?";
+      this.problem = "Map: some of it didn't load. Is the map-pictures service running?";
     });
     const imagery = this.globe.viewer.imageryLayers.addImageryProvider(provider, index);
     imagery.brightness = this.brightness;

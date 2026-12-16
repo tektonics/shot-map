@@ -1,6 +1,6 @@
-# Lono Earth: a 3D globe (Cesium) with NOAA's GFS weather forecast, OpenStreetMap's maps and 3D buildings.
+# Shot Map: a 3D globe (Cesium) with NOAA's GFS weather forecast, OpenStreetMap's maps and 3D buildings.
 # Copyright 2026 Lono Collective. Licensed under Apache-2.0.
-# Built and started by docker-compose.yml, beside Lono Map Pictures (the tileserver-gl service that draws the
+# Built and started by docker-compose.yml, beside the map-pictures service (tileserver-gl, that draws the
 # map; see map-pictures.py).
 
 ARG GRIB2JSON_COMMIT=7fb455d745854e336a4462808aca8d791232ef84
@@ -38,16 +38,16 @@ RUN apk add --no-cache python3 openjdk8-jre-base
 ENV JAVA_HOME=/usr/lib/jvm/java-1.8-openjdk
 COPY --from=grib2json /opt/grib2json /app/grib2json
 # Cesium in a folder named after its version, so browsers can keep it for good.
-COPY --from=src /cesium /srv/earth/cesium/$CESIUM_VERSION
-COPY web/ /srv/earth/
+COPY --from=src /cesium /srv/web/cesium/$CESIUM_VERSION
+COPY web/ /srv/web/
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY fetch.py entrypoint.sh /app/
 RUN chmod +x /app/entrypoint.sh /app/fetch.py \
- && sed -i "s|{{CESIUM}}|/cesium/$CESIUM_VERSION/|g" /srv/earth/index.html \
- && ! grep -q '{{CESIUM}}' /srv/earth/index.html \
- && mkdir -p /srv/earth/data && ln -s /data/weather /srv/earth/data/weather \
- && printf 'window.EARTH_START = null;\n' > /srv/earth/config.js \
- && echo 'location ^~ /gl/ { return 404; }' > /etc/nginx/lono-map.conf \
+ && sed -i "s|{{CESIUM}}|/cesium/$CESIUM_VERSION/|g" /srv/web/index.html \
+ && ! grep -q '{{CESIUM}}' /srv/web/index.html \
+ && mkdir -p /srv/web/data && ln -s /data/weather /srv/web/data/weather \
+ && printf 'window.MAP_START = null;\n' > /srv/web/config.js \
+ && echo 'location ^~ /gl/ { return 404; }' > /etc/nginx/map.conf \
  && nginx -t \
  && "$JAVA_HOME/bin/java" -version 2>&1 | head -1
 VOLUME /data

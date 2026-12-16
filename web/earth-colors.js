@@ -39,8 +39,7 @@ export function extendedSinebowColor(i) {
   return i <= BOUNDARY ? sinebowColor(i / BOUNDARY) : fadeToWhite((i - BOUNDARY) / (1 - BOUNDARY));
 }
 
-// How strong Earth's colours and wind streaks are over the map: Lono Earth's street map defaults
-// (lono-streets.js). Earth alone draws its colours at 0.4 (OVERLAY_ALPHA) on black. Zoomed into a town the
+// How strong Earth's colours and wind streaks are over the map. Earth alone draws its colours at 0.4 (OVERLAY_ALPHA) on black. Zoomed into a town the
 // colours fade to OVERLAY_ALPHA_CLOSE, so the map's street names stay readable.
 export const OVERLAY_ALPHA = 0.6;
 export const OVERLAY_ALPHA_CLOSE = 0.35;
