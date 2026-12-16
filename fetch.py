@@ -339,8 +339,11 @@ def point_current_at_now():
     os.makedirs(cur, exist_ok=True)
     for layer in LAYER_NAMES:
         target = f"../{step:%Y/%m/%d}/{step:%H%M}-{layer}-gfs-1.0.json"
+        link = os.path.join(cur, f"current-{layer}-gfs-1.0.json")
         if layer in MAIN["names"] or os.path.exists(os.path.join(cur, target)):  # extras only once they're in
-            symlink_atomic(target, os.path.join(cur, f"current-{layer}-gfs-1.0.json"))
+            symlink_atomic(target, link)
+        elif os.path.lexists(link):  # not in at this step: no link, rather than one to an earlier step's
+            os.remove(link)
     update_status(run=run["run"], first_valid=run["first_valid"], last_valid=run["last_valid"],
                   current_valid=iso(step), forecast_ran_out=now >= last + dt.timedelta(hours=STEP_HOURS))
 
