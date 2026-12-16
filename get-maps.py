@@ -13,9 +13,14 @@ N.O.M.A.D.'s map collections. Through Docker (nothing else to install):
 
 Then: docker compose restart map-pictures. A state already downloaded is skipped; a newer month of it replaces
 the old file. Files go to data/maps (DATA_DIR/maps inside Docker).
+
+Each run also makes the world map (world.pmtiles), if it isn't here yet: the whole Earth at low detail, drawn
+under the states. Protomaps' pmtiles tool cuts it out of their newest planet build.
 """
+import hashlib
 import json
 import os
+import platform
 import re
 import subprocess
 import sys
@@ -29,6 +34,18 @@ MAPS = os.path.join(DATA, "maps")
 LIST_URL = os.environ.get("NOMAD_MAPS_LIST",
                           "https://raw.githubusercontent.com/Crosstalk-Solutions/project-nomad/main/collections/maps.json")
 BASE_ASSETS_URL = "https://raw.githubusercontent.com/Crosstalk-Solutions/project-nomad-maps/master/base-assets.tar.gz"
+# The world map, under the states: zoom 0-5 of Protomaps' newest planet build (about 15 MB), cut out with
+# Protomaps' pmtiles tool, as N.O.M.A.D.'s Command Center makes its world.pmtiles.
+PROTOMAPS_BUILDS = "https://build-metadata.protomaps.dev/builds.json"
+PROTOMAPS_BUILD_BASE = "https://build.protomaps.com"
+WORLD_FILE = "world.pmtiles"
+WORLD_MAX_ZOOM = 5
+# The pmtiles tool (BSD-3-Clause), pinned, checked against GitHub's checksums for the release.
+PMTILES_VERSION = "1.31.2"
+PMTILES_SHA256 = {
+    "x86_64": "3ed7dbf4ec2e6dfe5e25b6f70d1ffc932729f93c86db353bf514dd71010a312f",
+    "aarch64": "f8bd47e7ea866863489cad588fbaf2f31f42e5821f7a03f009b3769f05801cb1",
+}
 UA = {"User-Agent": "shot-map/0.1"}
 MONTH = re.compile(r"^(?P<name>.+?)_\d{4}-\d{2}\.pmtiles$")
 
@@ -86,6 +103,56 @@ def base_assets():
     os.remove(tgz)
 
 
+def pmtiles_tool():
+    """The pinned pmtiles tool, downloaded once into data/maps/.pmtiles-<version>/."""
+    arch = platform.machine()
+    if arch not in PMTILES_SHA256:
+        raise RuntimeError(f"no pmtiles tool for {arch}")
+    folder = os.path.join(MAPS, f".pmtiles-{PMTILES_VERSION}")
+    tool = os.path.join(folder, "pmtiles")
+    if os.path.isfile(tool):
+        return tool
+    os.makedirs(folder, exist_ok=True)
+    name = f"go-pmtiles_{PMTILES_VERSION}_Linux_{'arm64' if arch == 'aarch64' else 'x86_64'}.tar.gz"
+    tgz = os.path.join(folder, name)
+    download(f"https://github.com/protomaps/go-pmtiles/releases/download/v{PMTILES_VERSION}/{name}", tgz, "pmtiles tool")
+    with open(tgz, "rb") as f:
+        got = hashlib.file_digest(f, "sha256").hexdigest()
+    if got != PMTILES_SHA256[arch]:
+        os.remove(tgz)
+        raise RuntimeError(f"{name} changed (sha256 {got}); removed it")
+    with tarfile.open(tgz) as t:
+        t.extract("pmtiles", folder, filter="data")
+    os.remove(tgz)
+    os.chmod(tool, 0o755)
+    return tool
+
+
+def get_world():
+    """world.pmtiles, once: zoom 0-5 of Protomaps' newest planet build. A failure is only a warning: the states
+    still draw, on the plain dark ground."""
+    path = os.path.join(MAPS, "pmtiles", WORLD_FILE)
+    if os.path.isfile(path) and os.path.getsize(path) > 0:
+        return
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    try:
+        with get(PROTOMAPS_BUILDS) as r:
+            key = max(b["key"] for b in json.load(r))
+        print(f"World map: cutting zoom 0-{WORLD_MAX_ZOOM} out of Protomaps' {key} (about 15 MB)...", flush=True)
+        part = path + ".part"
+        subprocess.run([pmtiles_tool(), "extract", f"{PROTOMAPS_BUILD_BASE}/{key}", part,
+                        f"--maxzoom={WORLD_MAX_ZOOM}", "--download-threads=4"],
+                       check=True, timeout=600, stdout=subprocess.DEVNULL)
+        with open(part, "rb") as f:
+            if f.read(7) != b"PMTiles":
+                raise RuntimeError("the result isn't a map file (PMTiles)")
+        os.replace(part, path)
+    except (OSError, urllib.error.URLError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError, SystemExit) as e:
+        if os.path.exists(path + ".part"):
+            os.remove(path + ".part")
+        print(f"World map: couldn't make it ({e}). The states still draw; run get-maps again to retry.", file=sys.stderr)
+
+
 def get_state(res):
     pmtiles = os.path.join(MAPS, "pmtiles")
     os.makedirs(pmtiles, exist_ok=True)
@@ -125,10 +192,12 @@ def main():
         if unknown:
             sys.exit(f"Not in the list: {', '.join(unknown)}. See: docker compose run --rm get-maps --list")
         base_assets()
+        get_world()
         for sid in wanted:
             get_state(known[sid])
     else:
         base_assets()
+        get_world()
     out = subprocess.run([sys.executable, "-I", os.path.join(HERE, "map-pictures.py"),
                           os.path.join(DATA, "map-pictures"), "--maps", MAPS], capture_output=True, text=True)
     sys.stderr.write(out.stderr)
