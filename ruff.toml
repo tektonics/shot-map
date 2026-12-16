@@ -1,0 +1,18 @@
+# ruff check settings, for the "Python (ruff)" step of .github/workflows/checks.yml. Lint only: the code keeps
+# its own layout, so `ruff format` isn't used. Rules are listed here rather than left to ruff's defaults, so a
+# newer ruff doesn't change the answer.
+# Run it here: docker run --rm -v "$PWD:/src:ro" -w /src ghcr.io/astral-sh/ruff:0.17.7 check --no-cache .
+
+# The oldest Python these scripts run on: 3.12, Alpine's python3 in the web image (fetch.py). get-maps.py and
+# map-pictures.py run on python:3.13-alpine. Syntax newer than 3.12 is reported as an error.
+target-version = "py312"
+
+[lint]
+# Mistakes rather than style: pyflakes (F: unused imports, undefined names), pycodestyle's errors that don't
+# depend on layout (E4, E7, E9) and its warnings (W: stray whitespace, invalid escapes), and bugbear (B:
+# likely bugs).
+select = ["E4", "E7", "E9", "F", "W", "B"]
+ignore = [
+  # zip() without strict=: map-dark-colors.py zips a list with its own tail, which is one shorter on purpose.
+  "B905",
+]

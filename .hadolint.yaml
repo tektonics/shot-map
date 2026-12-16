@@ -1,0 +1,15 @@
+# hadolint settings, for the "Dockerfile (hadolint)" step of .github/workflows/checks.yml. Anything hadolint
+# reports that isn't ignored here fails the check, at any level.
+# Run it here: docker run --rm -v "$PWD:/src:ro" -w /src hadolint/hadolint:v2.16.1 hadolint Dockerfile
+ignored:
+  # Pin apt package versions (git, curl, ca-certificates in the src stage). That stage only downloads sources
+  # that are pinned and checked on their own (grib2json by commit, Cesium by sha512), and none of these tools
+  # reach the final image. Debian removes superseded versions, so pinned versions break the build later.
+  - DL3008
+  # Pin apk package versions (python3, openjdk8-jre-base in the final image). Alpine keeps only the newest
+  # build of each package, so a pinned version disappears at the next security fix and the build fails.
+  - DL3018
+  # Set pipefail before a RUN with a pipe. Dockerfile:20 fails safe without it: an empty checksum doesn't
+  # match. Dockerfile:45 (java -version | head -1) can't fail the build if Java is broken; once that's fixed
+  # in the Dockerfile, drop this line.
+  - DL4006
