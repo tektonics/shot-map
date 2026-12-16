@@ -85,7 +85,7 @@ Map styles:
 
 ## The globe
 
-- Layers, bottom to top: the map, the weather, the radar, the buildings.
+- Layers, bottom to top: the map, the weather, the satellite, the radar, the buildings.
 - Buttons, top right: the stack folds or opens the Layers panel, the house goes back to the start, the globe shows
   the whole world, the needle turns north up, the moon turns night mode on or off.
 - The camera never looks higher than 15° below the horizon.
@@ -94,14 +94,25 @@ Map styles:
 - Buildings: zoom 15 outlines from the maps, raised to their height where the map has one and to a house's height
   where it hasn't. Not drawn from higher than 9 km.
 - The start: `START_LAT` and `START_LON`, else the middle of the most detailed map.
-- Radar, part of the weather: NOAA's live US weather radar mosaic (MRMS base reflectivity), from NOAA nowCOAST's
-  map service, partly see-through over the weather's colours. It's the one part that needs internet.
+- Satellite and radar, part of the weather: live pictures over the weather's colours. They're the only parts that
+  need internet.
+- Satellite: the clouds in the infrared (band 13), day and night alike, from NOAA's GOES-East and GOES-West, as
+  NASA GIBS's map tiles. Clear sky is see-through. The colder a cloud's top, the whiter and less see-through; the
+  coldest (storm tops, below about -50 °C) are icy blue to violet. Over the light map the clouds are grey.
+- It covers the Americas, the Atlantic, and the Pacific out to Hawaii and Alaska. It stops at the antimeridian
+  (180°): GIBS's GOES-West pictures have gaps past it.
+- A picture every 10 minutes. GIBS has each about 20 to 40 minutes after it's taken; a new one is shown 5 minutes
+  after GIBS first lists it, once all its tiles are there.
+- It fades out from 150 km above the ground down to 15 km: the pictures are about 2 km a pixel.
+- Radar: NOAA's live US weather radar mosaic (MRMS base reflectivity), from NOAA nowCOAST's map service, partly
+  see-through, over the clouds.
 - It covers the lower 48, Alaska, Hawaii and Puerto Rico.
-- Loop (the weather menu): the past hour, a picture every 5 minutes, played over and over, holding on the newest.
-  Every 5 minutes a newer picture is added and the oldest dropped (nowCOAST makes one about every 4).
-- A new picture joins the loop only once it has loaded, so the radar doesn't blink.
-- Radar shows only the present. When the clock is more than 30 minutes from now (the weather menu's steps, the
-  timeline), it hides and asks for nothing. "Now" brings it back.
+- Every 5 minutes a newer radar picture is added and the oldest dropped (nowCOAST makes one about every 4).
+- Loop (the weather menu): the past hour, played over and over, holding on the newest. The satellite's and the
+  radar's loops run together.
+- A new picture joins the loop only once it has loaded, so nothing blinks.
+- Satellite and radar show only the present. When the clock is more than 30 minutes from now (the weather menu's
+  steps, the timeline), they hide and ask for nothing. "Now" brings them back.
 
 ## Night mode
 
@@ -122,7 +133,7 @@ Top right, under the buttons: one row for each layer, with an on/off switch.
 - Rows, top to bottom: Map, Buildings, Weather.
 - A layer that is off draws nothing and asks the server for nothing.
 - Map off: the plain dark ground.
-- Weather off: the colours, wind streaks, radar, spot and grid hide, and the weather menu folds to one line.
+- Weather off: the colours, wind streaks, clouds, radar, spot and grid hide, and the weather menu folds to one line.
 - Each device remembers the switches and whether the panel is folded.
 - A new layer gets its own row: see `web/layers.js`.
 
@@ -137,8 +148,9 @@ Bottom left, as on earth.nullschool. Click "weather" to fold it.
 - Overlay: Wind, Temp, RH, Dew point, Wet bulb, Misery index (surface only), Wind power, Total precipitable water,
   Total cloud water, Mean sea-level pressure, or None. Dew point, wet bulb, misery index and wind power are worked
   out in the browser from the forecast's fields.
-- Radar: Loop (the past hour), Now (the newest picture) or Off, and the time of the picture shown. Off asks NOAA
-  for nothing: pick it on a computer without internet. "only at the present" when the clock is away from now.
+- Radar, Satellite: Loop (the past hour), Now (the newest picture) or Off, and the time of the picture shown. Off
+  asks NOAA or NASA for nothing: pick it on a computer without internet. "only at the present" when the clock is
+  away from now.
 - Click the globe for the wind and the overlay's value at that spot (click a value for other units, × clears).
 - The menu's choices are remembered per device.
 
@@ -148,7 +160,7 @@ Top left: which run is shown, its age, and whether the last check reached NOAA.
 
 - Green left edge; amber when the forecast is 12 hours old or more, or the last check didn't reach NOAA; red when
   the forecast has run out or the server can't be reached.
-- A line for the map, or the radar, when it can't be drawn.
+- A line for the map, the satellite or the radar, when it can't be drawn.
 - Click it to shrink it to a tab; click the tab to open it. Remembered per device.
 
 ## Settings
@@ -184,7 +196,9 @@ In a `.env` file beside `docker-compose.yml`. All optional.
 | `web/layers.js` | The Layers panel: a row and an on/off switch for each layer |
 | `web/map.js` | The map layer: the map-pictures service's pictures, light or dark |
 | `web/weather.js` | The weather layer: overlays and wind streaks from the saved forecast |
-| `web/radar.js` | The radar: NOAA nowCOAST's live US radar, the past hour as a loop, only while the clock is at now |
+| `web/satellite.js` | The satellite: NASA GIBS's GOES infrared pictures, read back to temperatures and drawn as clouds only |
+| `web/radar.js` | The radar: NOAA nowCOAST's live US radar |
+| `web/live.js` | What the satellite and radar share: Loop, Now or Off, the loop, only while the clock is at now |
 | `web/overlays.js`, `web/earth-colors.js` | What each overlay shows and its colours (Earth's scales, MIT: `web/LICENSE-earth.md`) |
 | `web/menu.js` | The weather menu |
 | `web/buildings.js`, `web/mvt.js` | The buildings, built in the browser from the maps' shapes |
@@ -212,6 +226,10 @@ In a `.env` file beside `docker-compose.yml`. All optional.
 - grib2json: MIT.
 - tileserver-gl (the map-pictures service): BSD-2-Clause, its own image.
 - GFS data: NOAA, public domain.
+- Satellite: NASA GIBS's map tiles of NOAA's GOES-East and GOES-West (band 13). GOES data: NOAA, public domain.
+  GIBS imagery is NASA open data and needs no key. Credited on the globe. "We acknowledge the use of imagery
+  provided by services from NASA's Global Imagery Browse Services (GIBS), part of NASA's Earth Science Data and
+  Information System (ESDIS)."
 - Radar: NOAA nowCOAST's map service, from NWS and OAR's MRMS mosaic. US government data; the service lists no
   fees or access constraints and needs no key. Credited on the globe.
 - Map data: © OpenStreetMap contributors (ODbL), in Protomaps' basemap, credited on the globe. N.O.M.A.D.'s state
