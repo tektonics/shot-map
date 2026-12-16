@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lono Earth</title>
+<!-- Lono Earth: a 3D globe with NOAA's weather forecast, OpenStreetMap's maps and 3D buildings.
+     Copyright 2026 Lono Collective. Licensed under Apache-2.0. {{CESIUM}} is filled in when the image is built. -->
+<link rel="stylesheet" href="{{CESIUM}}Widgets/widgets.css">
+<style>
+  html, body { margin: 0; height: 100%; background: #0e140e; overflow: hidden;
+               font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  #globe { position: absolute; inset: 0; }
+  #fps { position: absolute; top: 8px; right: 200px; padding: 3px 8px; border-radius: 6px; z-index: 3;
+         background: rgba(0, 0, 0, 0.65); color: #ccc; pointer-events: none; }
+  .cesium-toolbar-button[aria-pressed="true"] .moon { fill: #edffff; }
+</style>
+<script src="config.js"></script>
+</head>
+<body>
+<div id="globe"></div>
+<script>window.CESIUM_BASE_URL = "{{CESIUM}}";</script>
+<script type="importmap">{ "imports": { "cesium": "{{CESIUM}}index.js" } }</script>
+<script type="module">
+import * as Cesium from "cesium";
+import { Globe, startPlace } from "./globe.js";
+import { MapLayer } from "./map.js";
+import { WeatherLayer } from "./weather.js";
+import { BuildingsLayer } from "./buildings.js";
+import { WeatherMenu } from "./menu.js";
+import { LayersPanel } from "./layers.js";
+import { OVERLAYS, HEIGHTS } from "./overlays.js";
+import { StatusLine } from "./status.js";
+import { settings, switchOn, viewFromAddress, showView, keepViewInAddress } from "./settings.js";
+// In the page address: #view=lat,lon,height,heading,pitch (kept up to date as the view moves).
+// Also: ?layers=map,weather,buildings (which layers there are), ?at=lat,lon (another place than the start),
+// ?view=town (planet, region, town or street), ?overlay=temp and ?height=sfc or ft1000 (the weather menu's first
+// choices), ?fps (frames per second, top right).
+const params = new URLSearchParams(location.search);
+const want = new Set((params.get("layers") || "map,weather,buildings").split(","));
+const globe = new Globe("globe", { msaa: Number(params.get("msaa")) || undefined });
+window.globe = globe;
+window.Cesium = Cesium;
+const at = (params.get("at") || "").split(",").map(Number);
+const place = at.length === 2 && at.every(Number.isFinite) ? { lat: at[0], lon: at[1], from: "address" } : await startPlace();
+const VIEWS = {
+  planet: [12e6, -90],
+  region: [400e3, -50],
+  town: [2500, -35],
+  street: [700, -22],
+};
+const go = (name, duration = 0) => place ? globe.view(place, ...VIEWS[name], duration) : globe.view({ lat: 20, lon: 0 }, VIEWS.planet[0], -90, duration);
+window.go = go;
+const kept = !params.has("view") && !params.has("at") && viewFromAddress();
+if (kept) showView(globe.viewer.camera, kept);
+else go(params.get("view") in VIEWS ? params.get("view") : "town");
+keepViewInAddress(globe.viewer.camera);
+globe.viewer.homeButton.viewModel.command.beforeExecute.addEventListener((e) => { e.cancel = true; go("town", 1.5); });
+globe.viewer.homeButton.viewModel.tooltip = "Back to the start";
+globe.addButton("world", "Whole world", () => go("planet", 1.5));
+globe.addButton("north", "North up", () => globe.northUp());
+// The layers, bottom to top. Each is its own piece; the globe only holds them and the clock.
+// Each starts as this device left its switch in the Layers panel, so one that's off does no work from the start.
+const switched = (layer) => {
+  layer.show = switchOn(layer.id);
+  return layer;
+};
+// Night mode, the dark map: it follows the device's own light or dark setting until its button is pressed, then
+// what this device chose.
+const deviceDark = matchMedia("(prefers-color-scheme: dark)");
+const night = () => typeof settings.get("night") === "boolean" ? settings.get("night") : deviceDark.matches;
+const map = want.has("map") ? await globe.add(switched(new MapLayer({ dark: night() }))) : null;
+if (map) {
+  const button = globe.addButton("night", "Night mode", () => {
+    settings.set("night", !map.dark);
+    showNight();
+  });
+  const showNight = () => {
+    map.dark = night();
+    button.setAttribute("aria-pressed", String(map.dark));
+    button.title = map.dark ? "Night mode: on" : "Night mode: off";
+  };
+  showNight();
+  deviceDark.addEventListener("change", showNight);
+}
+let weather = null;
+if (want.has("weather")) {
+  const num = (name) => params.has(name) ? Number(params.get(name)) : undefined;
+  const saved = settings.get("menu") || {};
+  const overlay = params.get("overlay") || (saved.overlay in OVERLAYS || saved.overlay === "none" ? saved.overlay : "temp");
+  const height = params.get("height") || (saved.height in HEIGHTS ? saved.height : "sfc");
+  weather = switched(new WeatherLayer({ overlay, height,
+    streaks: params.get("streaks") === "0" ? null : { perPixel: num("particles"), trail: num("trail") } }));
+  try {
+    const span = await weather.timeRange();
+    globe.setTimeSpan(span.start, span.stop);
+  } catch (e) {
+    console.error(e);
+  }
+  await globe.add(weather);
+  if (saved.animate === false && weather.animate) await weather.set({ animate: false });
+  window.menu = new WeatherMenu(globe, weather);
+}
+const buildings = want.has("buildings") ? await globe.add(switched(new BuildingsLayer())) : null;
+// The Layers panel's rows, top to bottom.
+window.layersPanel = new LayersPanel(globe, [map, buildings, weather]);
+new StatusLine(globe.viewer.container, [
+  () => map && map.show && map.problem || "",
+]);
+if (params.has("fps")) {
+  const fps = document.createElement("div");
+  fps.id = "fps";
+  globe.viewer.container.appendChild(fps);
+  setInterval(() => {
+    const last = globe.fps.slice(-5);
+    fps.textContent = last.length ? Math.round(last.reduce((a, b) => a + b, 0) / last.length) + " frames/s" : "";
+  }, 1000);
+}
+</script>
+</body>
+</html>

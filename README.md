@@ -1,0 +1,200 @@
+# Lono Earth
+
+A 3D globe ([Cesium](https://cesium.com/platform/cesiumjs/)) with NOAA's GFS weather forecast, drawn the way
+[earth.nullschool.net](https://earth.nullschool.net) draws it, over OpenStreetMap's maps and 3D buildings.
+
+- Maps: US states, from [Project N.O.M.A.D.'s](https://github.com/Crosstalk-Solutions/project-nomad-maps) state
+  extracts of the Protomaps basemap.
+- Made for laptops and desktops. Not laid out or tried on phones yet.
+
+## Run it locally
+
+You need Docker with Compose 2.24 or newer.
+
+1. Get the code:
+
+   ```bash
+   git clone https://github.com/tektonics/lono-earth.git
+   cd lono-earth
+   ```
+
+2. Download one or more states' maps (see the list with `--list`):
+
+   ```bash
+   docker compose run --rm get-maps --list
+   docker compose run --rm get-maps rhode_island
+   ```
+
+3. Optional: say where the globe opens, in a `.env` file:
+
+   ```bash
+   printf 'START_LAT=41.824\nSTART_LON=-71.4128\n' > .env
+   ```
+
+4. Build and start:
+
+   ```bash
+   docker compose up -d --build
+   ```
+
+5. Open <http://localhost:8710>.
+
+- The first forecast takes about 15 minutes to download. The status line, top left, counts the steps.
+- Stop: `docker compose down`. Everything downloaded stays in `data/`.
+
+## Maps
+
+- `docker compose run --rm get-maps <state> [<state> ...]` downloads states. `all` downloads every state (about
+  16 GB).
+- The first run also downloads N.O.M.A.D.'s base style, fonts and icons (10 MB).
+- A state already downloaded is skipped. A newer month of a state replaces the old file.
+- After a download: `docker compose restart map-pictures`.
+- Run `get-maps` with no state to only rewrite the map settings from the files in `data/maps/pmtiles`.
+- The list of states comes from N.O.M.A.D.'s map collections (`NOMAD_MAPS_LIST` in `get-maps.py`).
+
+Two services draw the globe:
+
+- `earth`: the page, the forecast downloader and the web server, on port 8710.
+- `map-pictures` (Lono Map Pictures): [tileserver-gl](https://github.com/maptiler/tileserver-gl)'s own image,
+  unchanged, pinned by digest. It draws the maps as pictures for the globe and hands out their shapes for the
+  buildings. It has no port of its own: `earth` passes `/gl/` to it.
+
+Map styles:
+
+- `light`: N.O.M.A.D.'s map style.
+- `dark`: the same map in Protomaps' dark colours, for night mode.
+- One drawer per style. With both styles in use it holds about 0.6 GB.
+
+## Forecast
+
+- It checks NOAA's Amazon mirror (`noaa-gfs-bdp-pds`) every 10 minutes for a newer complete forecast run. NOAA
+  publishes a run every 6 hours.
+- It downloads the surface layers (wind, temperature, humidity, sea-level pressure, cloud water, precipitable
+  water): about 70 MB per run.
+- It also downloads wind, temperature and humidity about 1000 ft up (GFS's layer 30-60 hPa above the ground, from
+  the second GRIB file, `pgrb2b`): about 32 MB per run. They never hold up a run: steps that are late at NOAA are
+  filled in at later checks.
+- It switches to a new run only once all 129 steps (every 3 hours, out to 16 days) are in.
+- Without internet, "Now" keeps stepping through the saved forecast until it runs out, 16 days after its run time.
+- The grid is 1° (about 111 km between points).
+
+## The globe
+
+- Layers, bottom to top: the map, the weather, the buildings.
+- Buttons, top right: the stack folds or opens the Layers panel, the house goes back to the start, the globe shows
+  the whole world, the needle turns north up, the moon turns night mode on or off.
+- The camera never looks higher than 15° below the horizon.
+- The address keeps the view (`#view=lat,lon,height,heading,pitch`, 5 decimals: about 1 m), so a reload or a shared
+  link opens on the same spot.
+- Buildings: zoom 15 outlines from the maps, raised to their height where the map has one and to a house's height
+  where it hasn't. Not drawn from higher than 9 km.
+- The start: `START_LAT` and `START_LON`, else the middle of the most detailed map.
+
+## Night mode
+
+The moon button, top right, switches between the light map and the dark map.
+
+- The dark map uses lighter names than Protomaps' own, so names and road shields read as well as on the light map.
+- At first, Earth follows the device's own light or dark setting, also when it changes while Earth is open.
+- Once the moon is pressed, each device remembers its choice instead.
+- While it switches, the old map stays under the new one until the new one has loaded.
+- The dark colours are in `map-dark-colors.json`, made by `map-dark-colors.py` from Protomaps' colour lists
+  (`@protomaps/basemaps` 5.7.0). Remake it only when N.O.M.A.D.'s map style changes. `map-pictures.py` warns about
+  any colour it has no dark one for.
+
+## Layers panel
+
+Top right, under the buttons: one row for each layer, with an on/off switch.
+
+- Rows, top to bottom: Map, Buildings, Weather.
+- A layer that is off draws nothing and asks the server for nothing.
+- Map off: the plain dark ground.
+- Weather off: the colours, wind streaks, spot and grid hide, and the weather menu folds to one line.
+- Each device remembers the switches and whether the panel is folded.
+- A new layer gets its own row: see `web/layers.js`.
+
+## Weather menu
+
+Bottom left, as on earth.nullschool. Click "earth" to fold it.
+
+- Date of the weather shown (click for Local or UTC), the run it comes from, the overlay's colour scale (click for
+  other units).
+- Control: Now, « ‹ › » (a day or 3 hours back or on), Grid (the forecast's 1° points).
+- Animate: the wind streaks on or off. Height: surface or 1000 ft (dim when that step isn't downloaded yet).
+- Overlay: Wind, Temp, RH, Dew point, Wet bulb, Misery index (surface only), Wind power, Total precipitable water,
+  Total cloud water, Mean sea-level pressure, or None. Dew point, wet bulb, misery index and wind power are worked
+  out in the browser from the forecast's fields.
+- Click the globe for the wind and the overlay's value at that spot (click a value for other units, × clears).
+- The menu's choices are remembered per device.
+
+## Status line
+
+Top left: which run is shown, its age, and whether the last check reached NOAA.
+
+- Green left edge; amber when the forecast is 12 hours old or more, or the last check didn't reach NOAA; red when
+  the forecast has run out or the server can't be reached.
+- A line for the map when it can't be drawn.
+- Click it to shrink it to a tab; click the tab to open it. Remembered per device.
+
+## Settings
+
+In a `.env` file beside `docker-compose.yml`. All optional.
+
+| Setting | Default | |
+|---|---|---|
+| `START_LAT`, `START_LON` | unset | Where the globe opens, in decimal degrees, north and east positive |
+| `EARTH_PORT` | 8710 | The port Earth is on |
+| `EARTH_BIND` | 127.0.0.1 | Who can open it: this computer only. `0.0.0.0` opens it to the network |
+| `CHECK_MINUTES` | 10 | How often to look for a new forecast run |
+| `MIN_HOURS_BETWEEN_RUNS` | 0 | Set to 12 or 24 to download less often on a metered connection |
+| `GFS_LAST_HOUR` | 384 | How far ahead to keep, in hours |
+| `GFS_BASE` | NOAA's Amazon mirror | Another GFS mirror with the same layout |
+| `EARTH_FETCH` | on | `off`: no downloads, for a second copy that reads another's `data/earth` |
+
+## Files
+
+| File | What it does |
+|---|---|
+| `docker-compose.yml` | The two services, and `get-maps` |
+| `Dockerfile` | Pins grib2json by commit and Cesium by version and checksum, builds grib2json (Java), serves with nginx |
+| `entrypoint.sh` | Writes `config.js` and the map pass-through from the settings, runs the downloader, starts nginx |
+| `fetch.py` | Downloads and converts forecast runs, keeps the newest |
+| `get-maps.py` | Downloads state maps and N.O.M.A.D.'s base style, fonts and icons, then runs `map-pictures.py` |
+| `map-pictures.py` | Writes Lono Map Pictures' settings and its light and dark styles for every map in `data/maps` |
+| `map-dark-colors.json` | The dark colour for each colour of the light map style, read by `map-pictures.py` |
+| `map-dark-colors.py` | Makes `map-dark-colors.json` from Protomaps' colour lists (run by hand) |
+| `nginx.conf` | Web server: no visitor logs, browsers always check for newer files (Cesium is kept for good) |
+| `web/index.html` | The page: puts the layers on the globe |
+| `web/globe.js` | The Cesium viewer, the one clock, the buttons, the tilt limit, where the globe opens |
+| `web/layers.js` | The Layers panel: a row and an on/off switch for each layer |
+| `web/map.js` | The map layer: Lono Map Pictures' pictures, light or dark |
+| `web/weather.js` | The weather layer: overlays and wind streaks from the saved forecast |
+| `web/overlays.js`, `web/earth-colors.js` | What each overlay shows and its colours (Earth's scales, MIT: `web/LICENSE-earth.md`) |
+| `web/menu.js` | The weather menu |
+| `web/buildings.js`, `web/mvt.js` | The buildings, built in the browser from the maps' shapes |
+| `web/status.js` | The status line |
+| `web/settings.js` | What each device remembers, and the view in the address |
+
+## Data (`data/`)
+
+- `earth/runs/<run>/weather/...`: the installed forecast run. `earth/weather` points at it.
+- `earth/staging/`: a run being downloaded. It resumes after a restart.
+- `earth/status.json`: feeds the status line.
+- `maps/pmtiles/`: the state maps.
+- `maps/nomad-base-styles.json`, `maps/basemaps-assets/`: N.O.M.A.D.'s base style, fonts and icons.
+- `map-pictures/`: Lono Map Pictures' settings, written by `map-pictures.py`.
+- One forecast run is about 860 MB on disk (300 MB of it the 1000 ft layer). During an update the next run is
+  staged next to it.
+
+## Licenses
+
+- Lono Earth's own files: Apache-2.0 (`LICENSE`).
+- Cesium: Apache-2.0 (`/srv/earth/cesium/<version>/LICENSE.md` in the image).
+- Colour scales and helpers from cambecc/earth: MIT (`web/LICENSE-earth.md`).
+- grib2json: MIT.
+- tileserver-gl (Lono Map Pictures): BSD-2-Clause, its own image.
+- GFS data: NOAA, public domain.
+- Map data: © OpenStreetMap contributors (ODbL), in Protomaps' basemap, credited on the globe. N.O.M.A.D.'s state
+  extracts are ODbL Produced Works.
+- N.O.M.A.D.'s maps repository: MIT. Its fonts: SIL Open Font License. Its icons: MIT (tangrams/icons).
+- Map colours (light and dark): Protomaps' `@protomaps/basemaps`, BSD-3-Clause.

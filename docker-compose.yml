@@ -1,0 +1,42 @@
+# Lono Earth: the globe and its weather (earth) and the map drawer (map-pictures).
+# Copyright 2026 Lono Collective. Licensed under Apache-2.0.
+# Start: docker compose up -d --build, then open http://localhost:8710. Maps: see get-maps.py.
+# Settings go in a .env file beside this one (see README.md).
+name: lono-earth
+
+services:
+  earth:
+    build: .
+    image: lono-earth:dev
+    ports:
+      # Only this computer by default. EARTH_BIND=0.0.0.0 opens it to the network.
+      - "${EARTH_BIND:-127.0.0.1}:${EARTH_PORT:-8710}:80"
+    # Settings (README.md: Settings), if there's a .env file.
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - ./data/earth:/data
+    restart: unless-stopped
+
+  # Lono Map Pictures: tileserver-gl's own image, unchanged, pinned to the build tried with Earth. No port of its
+  # own: Earth passes /gl/ to it. Its settings (data/map-pictures) are written by get-maps.py.
+  map-pictures:
+    image: maptiler/tileserver-gl:v5.7.0@sha256:24d0364e1d40da0ae3fb3269f617c26e36a883ad4b7454e5c4064a8795bfc807
+    volumes:
+      - ./data/map-pictures:/data:ro
+      - ./data/maps:/maps:ro
+    cpus: 1
+    mem_limit: 1g
+    restart: unless-stopped
+
+  # Downloads state maps and writes the map settings: docker compose run --rm get-maps --list
+  get-maps:
+    image: python:3.13-alpine
+    profiles: ["tools"]
+    environment:
+      EARTH_DATA: /data
+    volumes:
+      - .:/app:ro
+      - ./data:/data
+    entrypoint: ["python3", "-I", "/app/get-maps.py"]

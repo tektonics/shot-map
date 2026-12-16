@@ -1,0 +1,246 @@
+{
+ "about": "Protomaps' dark colour for each colour of each layer of the box's light map style, with lighter names. Made by map-dark-colors.py; read by map-pictures.py.",
+ "layers": {
+  "background": {
+   "#cccccc": "#34373d"
+  },
+  "earth": {
+   "#e2dfda": "#1f1f1f"
+  },
+  "landcover": {
+   "rgba(210, 239, 207, 1)": "rgba(30, 41, 31, 1)",
+   "rgba(255, 243, 215, 1)": "rgba(38, 38, 36, 1)",
+   "rgba(230, 230, 230, 1)": "rgba(28, 28, 28, 1)",
+   "rgba(216, 239, 210, 1)": "rgba(31, 36, 32, 1)",
+   "rgba(255, 255, 255, 1)": "rgba(43, 43, 43, 1)",
+   "rgba(234, 239, 210, 1)": "rgba(34, 36, 30, 1)",
+   "rgba(196, 231, 210, 1)": "rgba(28, 41, 37, 1)"
+  },
+  "landuse_park": {
+   "#9cd3b4": "#192a24",
+   "#a0d9a0": "#202121",
+   "#99d2bb": "#222323",
+   "#e7e7e7": "#1c1c1c",
+   "#e2e0d7": "#212123",
+   "#c6dcdc": "#222323",
+   "#e2dfda": "#1f1f1f"
+  },
+  "landuse_urban_green": {
+   "#9cd3b4": "#192a24"
+  },
+  "landuse_hospital": {
+   "#e4dad9": "#252424"
+  },
+  "landuse_industrial": {
+   "#d1dde1": "#222222"
+  },
+  "landuse_school": {
+   "#e4ded7": "#262323"
+  },
+  "landuse_beach": {
+   "#e8e4d0": "#28282a"
+  },
+  "landuse_zoo": {
+   "#c6dcdc": "#222323"
+  },
+  "landuse_aerodrome": {
+   "#dadbdf": "#1e1e1e"
+  },
+  "roads_runway": {
+   "#e9e9ed": "#333333"
+  },
+  "roads_taxiway": {
+   "#e9e9ed": "#333333"
+  },
+  "landuse_runway": {
+   "#e9e9ed": "#333333"
+  },
+  "water": {
+   "#80deea": "#31353f"
+  },
+  "water_stream": {
+   "#80deea": "#31353f"
+  },
+  "water_river": {
+   "#80deea": "#31353f"
+  },
+  "landuse_pedestrian": {
+   "#e3e0d4": "#1e1e1e"
+  },
+  "landuse_pier": {
+   "#e0e0e0": "#333333"
+  },
+  "roads_tunnels_other_casing": {
+   "#e0e0e0": "#141414"
+  },
+  "roads_tunnels_minor_casing": {
+   "#e0e0e0": "#141414"
+  },
+  "roads_tunnels_link_casing": {
+   "#e0e0e0": "#141414"
+  },
+  "roads_tunnels_major_casing": {
+   "#e0e0e0": "#141414"
+  },
+  "roads_tunnels_highway_casing": {
+   "#e0e0e0": "#141414"
+  },
+  "roads_tunnels_other": {
+   "#d5d5d5": "#292929"
+  },
+  "roads_tunnels_minor": {
+   "#d5d5d5": "#292929"
+  },
+  "roads_tunnels_link": {
+   "#d5d5d5": "#292929"
+  },
+  "roads_tunnels_major": {
+   "#d5d5d5": "#292929"
+  },
+  "roads_tunnels_highway": {
+   "#d5d5d5": "#292929"
+  },
+  "buildings": {
+   "#cccccc": "#111111"
+  },
+  "roads_pier": {
+   "#e0e0e0": "#333333"
+  },
+  "roads_minor_service_casing": {
+   "#e0e0e0": "#1f1f1f"
+  },
+  "roads_minor_casing": {
+   "#e0e0e0": "#1f1f1f"
+  },
+  "roads_link_casing": {
+   "#e0e0e0": "#1f1f1f"
+  },
+  "roads_major_casing_late": {
+   "#e0e0e0": "#1f1f1f"
+  },
+  "roads_highway_casing_late": {
+   "#e0e0e0": "#1f1f1f"
+  },
+  "roads_other": {
+   "#ebebeb": "#333333"
+  },
+  "roads_link": {
+   "#ffffff": "#3d3d3d"
+  },
+  "roads_minor_service": {
+   "#ebebeb": "#333333"
+  },
+  "roads_minor": {
+   "#ebebeb": "#3d3d3d",
+   "#ffffff": "#333333"
+  },
+  "roads_major_casing_early": {
+   "#e0e0e0": "#1f1f1f"
+  },
+  "roads_major": {
+   "#ffffff": "#3d3d3d"
+  },
+  "roads_highway_casing_early": {
+   "#e0e0e0": "#1f1f1f"
+  },
+  "roads_highway": {
+   "#ffffff": "#474747"
+  },
+  "roads_rail": {
+   "#a7b1b3": "#000000"
+  },
+  "boundaries_country": {
+   "#adadad": "#5b6374"
+  },
+  "boundaries": {
+   "#adadad": "#5b6374"
+  },
+  "roads_bridges_other_casing": {
+   "#e0e0e0": "#2b2b2b"
+  },
+  "roads_bridges_link_casing": {
+   "#e0e0e0": "#1f1f1f"
+  },
+  "roads_bridges_minor_casing": {
+   "#e0e0e0": "#1f1f1f"
+  },
+  "roads_bridges_major_casing": {
+   "#e0e0e0": "#1f1f1f"
+  },
+  "roads_bridges_other": {
+   "#ebebeb": "#333333"
+  },
+  "roads_bridges_minor": {
+   "#ffffff": "#333333"
+  },
+  "roads_bridges_link": {
+   "#ffffff": "#333333"
+  },
+  "roads_bridges_major": {
+   "#f5f5f5": "#3d3d3d"
+  },
+  "roads_bridges_highway_casing": {
+   "#e0e0e0": "#1f1f1f"
+  },
+  "roads_bridges_highway": {
+   "#ffffff": "#474747"
+  },
+  "address_label": {
+   "#91888b": "#7a7a7a",
+   "#ffffff": "#1f1f1f"
+  },
+  "water_waterway_label": {
+   "#728dd4": "#8a93a6",
+   "#80deea": "#31353f"
+  },
+  "roads_oneway": {},
+  "roads_labels_minor": {
+   "#91888b": "#8a8a8a",
+   "#ffffff": "#1f1f1f"
+  },
+  "water_label_ocean": {
+   "#728dd4": "#8a93a6",
+   "#80deea": "#31353f"
+  },
+  "earth_label_islands": {
+   "#8f8f8f": "#8a8a8a",
+   "#e0e0e0": "#1f1f1f"
+  },
+  "water_label_lakes": {
+   "#728dd4": "#8a93a6",
+   "#80deea": "#31353f"
+  },
+  "roads_shields": {
+   "#938a8d": "#9a9a9a"
+  },
+  "roads_labels_major": {
+   "#938a8d": "#9a9a9a",
+   "#ffffff": "#1f1f1f"
+  },
+  "pois": {
+   "#20834D": "#30C573",
+   "#315BCF": "#2B5CEA",
+   "#6A5B8F": "#93939F",
+   "#1A8CBD": "#4299BB",
+   "#CB6704": "#F19B6E",
+   "#EF56BA": "#EF56BA",
+   "#e2dfda": "#1f1f1f"
+  },
+  "places_subplace": {
+   "#8f8f8f": "#8a8a8a",
+   "#e0e0e0": "#1f1f1f"
+  },
+  "places_region": {
+   "#b3b3b3": "#666666",
+   "#e0e0e0": "#1f1f1f"
+  },
+  "places_locality": {
+   "#5c5c5c": "#a6a6a6",
+   "#e0e0e0": "#212121"
+  },
+  "places_country": {
+   "#a3a3a3": "#8a8a8a",
+   "#e2dfda": "#1f1f1f"
+  }
+ }
+}
