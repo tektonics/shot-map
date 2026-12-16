@@ -21,6 +21,7 @@ const CSS = `
 #wx-menu .it.dim { color: #5c5c5c; }
 #wx-menu .title { font-size: 16px; color: #fff; }
 #wx-menu .muted { color: #8a8a8a; }
+#wx-menu .run { white-space: nowrap; }  /* "run 12-16 12z +120 h" stays on one line */
 #wx-menu .spot { color: #ffe066; }
 #wx-menu canvas { vertical-align: middle; border-radius: 2px; cursor: pointer; }
 #wx-menu.folded .body, #wx-menu.off .body { display: none; }
@@ -193,7 +194,7 @@ export class WeatherMenu {
           `${item("utc:0", "Local", { on: !this.utc })} ⇄ ${item("utc:1", "UTC", { on: this.utc })}`
         : `<span class="title" title="The weather is off: its switch is in Layers, top right">weather</span> ` +
           `&nbsp;<span class="muted">Weather off</span>`],
-      ["Data", `GFS / NCEP / US National Weather Service <span class="muted">${run}</span>`],
+      ["Data", `GFS / NCEP / US National Weather Service <span class="muted run">${run}</span>`],
     ];
     if (overlay) {
       const u = this.unit(overlay.units);
