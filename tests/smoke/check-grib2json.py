@@ -65,9 +65,9 @@ def main():
             if not close(g, w):
                 problems.append(f"{where}: {label} {g}, recorded {w}")
         if key == (0, 0):  # the grid's first row is the North Pole: warmer at the equator than at either pole
-            row = lambda j: math.fsum(data[j * 360:(j + 1) * 360]) / 360
-            if not row(90) > max(row(0), row(180)) + 20:
-                problems.append(f"{where}: equator {row(90):.1f} K, poles {row(0):.1f} and {row(180):.1f} K")
+            north, equator, south = (math.fsum(data[j * 360:(j + 1) * 360]) / 360 for j in (0, 90, 180))
+            if not equator > max(north, south) + 20:
+                problems.append(f"{where}: equator {equator:.1f} K, poles {north:.1f} and {south:.1f} K")
     for p in problems:
         print("FAIL: " + p)
     if problems:
