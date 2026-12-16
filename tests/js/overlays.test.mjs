@@ -57,12 +57,15 @@ test("wet bulb: Stull's worked example", () => {
 });
 
 // ---- Misery index -------------------------------------------------------------------------------------------------
-// How warm it feels: the US National Weather Service's heat index when hot, its wind chill when cold, else the air
-// temperature. The NWS charts print whole °F, so the formulas must round to them (within 0.5 °F).
+// How warm it feels, as earth.nullschool works it out: the US National Weather Service's wind chill when cold and
+// windy, else its heat index above 40 °F, else the air temperature. The NWS charts print whole °F, so the formulas
+// must round to them (within 0.5 °F).
 const misery = (f, rh, mph) => toF(OVERLAYS.mi.value({ temp: fromF(f), rh, wind: [mph * MPH, 0] }));
 
 // NWS heat index chart, https://www.weather.gov/safety/heat-index (the chart image on that page:
 // https://www.weather.gov/images/safety/heatindexchart-650.jpg); the page's own example is 96 °F at 65 % -> 121 °F.
+// The chart is the Rothfusz regression without the NWS's humidity adjustments, so it disagrees with the NWS's
+// calculator by up to 2.1 °F at 80-87 °F above 85 %; these cells are where no adjustment applies.
 // [air °F, relative humidity %, heat index °F]
 const HEAT_INDEX = [[90, 50, 95], [96, 60, 116], [96, 65, 121], [100, 40, 109], [86, 70, 95], [104, 45, 124]];
 
@@ -79,11 +82,27 @@ test("misery index when cold and windy: the NWS wind chill chart", () => {
   for (const [f, mph, wc] of WIND_CHILL) near(misery(f, 50, mph), wc, 0.5, `wind chill at ${f} °F, ${mph} mph`);
 });
 
-test("misery index in between, or in calm cold air: the air temperature", () => {
+// The NWS's heat index calculator, heat1() in https://www.wpc.ncep.noaa.gov/html/heatindex.shtml, which prints
+// tenths of a °F: the air temperature at or below 40 °F; else Steadman's simple formula, and where that is above
+// 79 °F the Rothfusz regression with its adjustments for humidity below 13 % (80-112 °F) and above 85 % (80-87 °F)
+// (https://www.wpc.ncep.noaa.gov/html/heatindex_equation.shtml). [air °F, relative humidity %, heat index °F]
+const HEAT_INDEX_CALC = [
+  [100, 5, 92.5], [95, 0, 87.3], [90, 10, 85.3],     // dry: Rothfusz alone gives 94.2, 90.6, 85.9
+  [80, 100, 89.3], [82, 100, 96.0], [84, 95, 100.9],  // humid: Rothfusz alone gives 87.2, 94.5, 100.3
+  [65, 60, 64.0], [75, 30, 73.6], [45, 80, 43.0],     // simple formula
+  [78, 90, 80.5],                                     // simple formula above 79, so Rothfusz below 80 °F
+];
+
+test("misery index when warm: the NWS heat index calculator", () => {
+  for (const [f, rh, hi] of HEAT_INDEX_CALC) near(misery(f, rh, 2), hi, 0.05, `heat index at ${f} °F, ${rh} %`);
+});
+
+test("misery index in calm cold air: the air temperature", () => {
   // The NWS defines wind chill "only for temperatures at or below 50°F and wind speeds above 3 mph"
-  // (https://www.weather.gov/safety/cold-wind-chill-chart); its heat index chart starts at 80 °F.
-  near(misery(65, 60, 10), 65, 1e-9, "65 °F");
+  // (https://www.weather.gov/safety/cold-wind-chill-chart); its heat index calculator gives the air temperature at or
+  // below 40 °F.
   near(misery(40, 60, 2), 40, 1e-9, "40 °F with a 2 mph wind");
+  near(misery(20, 60, 3), 20, 1e-9, "20 °F with a 3 mph wind");
 });
 
 // ---- Wind power density -------------------------------------------------------------------------------------------
