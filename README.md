@@ -94,11 +94,12 @@ Map styles:
 - Buildings: zoom 15 outlines from the maps, raised to their height where the map has one and to a house's height
   where it hasn't. Not drawn from higher than 9 km.
 - The start: `START_LAT` and `START_LON`, else the middle of the most detailed map.
-- Radar: NOAA's live US weather radar mosaic (MRMS base reflectivity), from NOAA nowCOAST's map service, partly
-  see-through over the map and the weather. It's the one layer that needs internet.
+- Radar, part of the weather: NOAA's live US weather radar mosaic (MRMS base reflectivity), from NOAA nowCOAST's
+  map service, partly see-through over the weather's colours. It's the one part that needs internet.
 - It covers the lower 48, Alaska, Hawaii and Puerto Rico.
-- It asks for the newest mosaic every 5 minutes (nowCOAST makes one about every 4). The old pictures stay under
-  the new ones until they have loaded.
+- Loop (the weather menu): the past hour, a picture every 5 minutes, played over and over, holding on the newest.
+  Every 5 minutes a newer picture is added and the oldest dropped (nowCOAST makes one about every 4).
+- A new picture joins the loop only once it has loaded, so the radar doesn't blink.
 - Radar shows only the present. When the clock is more than 30 minutes from now (the weather menu's steps, the
   timeline), it hides and asks for nothing. "Now" brings it back.
 
@@ -118,12 +119,10 @@ The moon button, top right, switches between the light map and the dark map.
 
 Top right, under the buttons: one row for each layer, with an on/off switch.
 
-- Rows, top to bottom: Map, Buildings, Weather, Radar.
+- Rows, top to bottom: Map, Buildings, Weather.
 - A layer that is off draws nothing and asks the server for nothing.
 - Map off: the plain dark ground.
-- Weather off: the colours, wind streaks, spot and grid hide, and the weather menu folds to one line.
-- Radar off: nothing is asked of NOAA. Switch it off on a computer without internet.
-- Radar's row says when it's hidden because the clock isn't at now.
+- Weather off: the colours, wind streaks, radar, spot and grid hide, and the weather menu folds to one line.
 - Each device remembers the switches and whether the panel is folded.
 - A new layer gets its own row: see `web/layers.js`.
 
@@ -138,6 +137,8 @@ Bottom left, as on earth.nullschool. Click "weather" to fold it.
 - Overlay: Wind, Temp, RH, Dew point, Wet bulb, Misery index (surface only), Wind power, Total precipitable water,
   Total cloud water, Mean sea-level pressure, or None. Dew point, wet bulb, misery index and wind power are worked
   out in the browser from the forecast's fields.
+- Radar: Loop (the past hour), Now (the newest picture) or Off, and the time of the picture shown. Off asks NOAA
+  for nothing: pick it on a computer without internet. "only at the present" when the clock is away from now.
 - Click the globe for the wind and the overlay's value at that spot (click a value for other units, × clears).
 - The menu's choices are remembered per device.
 
@@ -183,7 +184,7 @@ In a `.env` file beside `docker-compose.yml`. All optional.
 | `web/layers.js` | The Layers panel: a row and an on/off switch for each layer |
 | `web/map.js` | The map layer: the map-pictures service's pictures, light or dark |
 | `web/weather.js` | The weather layer: overlays and wind streaks from the saved forecast |
-| `web/radar.js` | The radar layer: NOAA nowCOAST's live US radar, new every 5 minutes, only while the clock is at now |
+| `web/radar.js` | The radar: NOAA nowCOAST's live US radar, the past hour as a loop, only while the clock is at now |
 | `web/overlays.js`, `web/earth-colors.js` | What each overlay shows and its colours (Earth's scales, MIT: `web/LICENSE-earth.md`) |
 | `web/menu.js` | The weather menu |
 | `web/buildings.js`, `web/mvt.js` | The buildings, built in the browser from the maps' shapes |

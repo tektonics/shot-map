@@ -1,5 +1,6 @@
 // earth.nullschool's menu, bottom left: the date of the weather shown, its source, the colour scale, time steps,
-// the grid, wind streaks on or off, the height, the overlay, and the readings at a spot clicked on the globe.
+// the grid, wind streaks on or off, the height, the overlay, the live radar (radar.js), and the readings at a spot
+// clicked on the globe.
 // As in Earth, clicking a value or the scale changes its units, and clicking "weather" folds the menu.
 // This device remembers the choices (settings.js). While the weather is switched off (Layers panel), the menu is
 // folded to one line, and the spot and grid are hidden.
@@ -35,9 +36,10 @@ const place = (lat, lon) =>
   `${Math.abs(lat).toFixed(2)}° ${lat >= 0 ? "N" : "S"}, ${Math.abs(lon).toFixed(2)}° ${lon >= 0 ? "E" : "W"}`;
 
 export class WeatherMenu {
-  constructor(globe, weather) {
+  constructor(globe, weather, radar = null) {
     this.globe = globe;
     this.weather = weather;
+    this.radar = radar;
     this.utc = false;
     this.units = new Map();  // a units list -> the index chosen
     this.spot = null;        // { lon, lat } in degrees
@@ -67,17 +69,19 @@ export class WeatherMenu {
     this.gridOn = false;
     globe.onClick((position) => this.pick(position));
     weather.onChange(() => { this.render(); this.save(); });
+    if (radar) radar.onChange(() => this.renderRadar());
     this.render();
   }
 
   // The choices this device remembers; the weather layer's own (overlay, height, streaks) are read back in index.html.
   save() {
-    const w = this.weather, units = {};
+    const w = this.weather, units = {}, saved = settings.get("menu") || {};
     for (const [list, i] of this.units) {
       units[list === WIND_UNITS ? "wind" : Object.keys(OVERLAYS).find((name) => OVERLAYS[name].units === list)] = i;
     }
     settings.set("menu", { utc: this.utc, units, folded: this.el.classList.contains("folded"),
-                           overlay: w.overlayName, height: w.height, animate: w.animate });
+                           overlay: w.overlayName, height: w.height, animate: w.animate,
+                           radar: this.radar ? this.radar.mode : saved.radar });
   }
 
   unit(list) { return list[this.units.get(list) || 0]; }
@@ -103,6 +107,7 @@ export class WeatherMenu {
         w.set({ height: arg, ...(w.overlayName !== "none" && !overlayAt(w.overlayName, arg) ? { overlay: "temp" } : {}) });
         return;
       case "overlay": w.set({ overlay: arg }); return;
+      case "radar": this.radar.setMode(arg); this.save(); break;
       case "units": this.nextUnit(arg === "wind" ? WIND_UNITS : (w.overlayDef || OVERLAYS.temp).units); return;
       case "clear": this.spot = null; this.marker.show = false; break;
     }
@@ -200,6 +205,13 @@ export class WeatherMenu {
         item(`overlay:${k}`, o.label, { on: k === w.overlayName, title: o.title })).join(" ") + " " +
         item("overlay:none", "None", { on: w.overlayName === "none" })],
     );
+    const r = this.radar;
+    if (r) {
+      rows.push([`<span title="Live US weather radar: NOAA nowCOAST, from NWS's MRMS mosaic">Radar</span>`,
+        `${item("radar:loop", "Loop", { on: r.mode === "loop", title: "The past hour, over and over" })} ` +
+        `${item("radar:now", "Now", { on: r.mode === "now", title: "The newest picture" })} ` +
+        `${item("radar:off", "Off", { on: r.mode === "off" })} &nbsp;<span class="radar-time muted"></span>`]);
+    }
     if (this.spot) {
       const r = w.reading(this.spot.lon, this.spot.lat);
       let text = "";
@@ -219,5 +231,19 @@ export class WeatherMenu {
       (note ? `<div class="r"><span class="k"></span><span class="v muted">${note}</span></div>` : "") + "</div>";
     const fold = this.el.querySelector('[data-act="fold"]');
     if (fold) fold.classList.add("title");
+    this.renderRadar();
+  }
+
+  // The time of the radar picture shown, which changes every 0.4 s in the loop: only its own text is rewritten.
+  renderRadar() {
+    const r = this.radar, el = this.el.querySelector(".radar-time");
+    if (!r || !el) return;
+    let text = "";
+    if (r.mode !== "off" && !r.near) text = "only at the present";
+    else if (r.current) {
+      const d = new Date(r.current.time);
+      text = this.utc ? `${two(d.getUTCHours())}:${two(d.getUTCMinutes())} UTC` : `${two(d.getHours())}:${two(d.getMinutes())}`;
+    }
+    if (el.textContent !== text) el.textContent = text;
   }
 }

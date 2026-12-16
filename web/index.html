@@ -84,7 +84,7 @@ if (map) {
   showNight();
   deviceDark.addEventListener("change", showNight);
 }
-let weather = null;
+let weather = null, radar = null;
 if (want.has("weather")) {
   const num = (name) => params.has(name) ? Number(params.get(name)) : undefined;
   const saved = settings.get("menu") || {};
@@ -100,13 +100,19 @@ if (want.has("weather")) {
   }
   await globe.add(weather);
   if (saved.animate === false && weather.animate) await weather.set({ animate: false });
-  window.menu = new WeatherMenu(globe, weather);
+  // Live radar, part of the weather (its switch, its menu), above its colours: from NOAA nowCOAST, so only with
+  // internet.
+  if (want.has("radar")) {
+    radar = new RadarLayer({ mode: saved.radar });
+    radar.show = weather.show;
+    weather.onChange(() => { radar.show = weather.show; });
+    await globe.add(radar);
+  }
+  window.menu = new WeatherMenu(globe, weather, radar);
 }
-// Live radar, above the weather's colours: from NOAA nowCOAST, so only with internet.
-const radar = want.has("radar") ? await globe.add(switched(new RadarLayer())) : null;
 const buildings = want.has("buildings") ? await globe.add(switched(new BuildingsLayer())) : null;
 // The Layers panel's rows, top to bottom.
-window.layersPanel = new LayersPanel(globe, [map, buildings, weather, radar]);
+window.layersPanel = new LayersPanel(globe, [map, buildings, weather]);
 new StatusLine(globe.viewer.container, [
   () => map && map.show && map.problem || "",
   () => radar && radar.visible && radar.problem || "",
