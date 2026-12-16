@@ -1,0 +1,102 @@
+# Fast checks on every pull request: lint and syntax only, nothing is built or started.
+# Python (ruff, settings in ruff.toml), shell scripts (ShellCheck), the Dockerfile (hadolint, .hadolint.yaml),
+# docker-compose.yml, the globe's JavaScript (parsed as ES modules, as the browser loads it) and every JSON
+# file. Each step runs even when one before it fails, so a single run shows every problem.
+# ruff, ShellCheck and hadolint run from their own images, pinned by digest: the same answer here and on a
+# laptop (each config file has the command), and no change when GitHub updates its runners.
+name: Checks
+
+on:
+  # Every pull request, with no path filter, so main's ruleset can require the "Checks" check. A path filter
+  # would leave it unstarted on other pull requests, and they would wait for it forever.
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUFF_IMAGE: ghcr.io/astral-sh/ruff:0.17.7@sha256:4f73d03f5f22c169f1f2231c6e57f2122e2cd3d7079d2dcd373dd56ee8601e99
+  SHELLCHECK_IMAGE: koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f66706745f7cf9c8638f5149f4a5b87c0d42de4149
+  HADOLINT_IMAGE: hadolint/hadolint:v2.16.1@sha256:e34c5043282e5d76212d5aff8e0cf002fb9348d6ccf19bd487b4a4675a16ff6d
+
+defaults:
+  run:
+    # bash with -e and -o pipefail, so a failure inside a pipe fails the step.
+    shell: bash
+
+jobs:
+  checks:
+    name: Checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The repository is mounted at its own path, so ruff's notes point at the right file in the pull request.
+      - name: Python (ruff)
+        if: ${{ !cancelled() }}
+        run: docker run --rm -q -v "$PWD:$PWD:ro" -w "$PWD" "$RUFF_IMAGE" check --no-cache --output-format=github .
+
+      # Errors and warnings fail the check; style notes don't (as in the Lono box's ShellCheck workflow).
+      - name: Shell scripts (ShellCheck)
+        if: ${{ !cancelled() }}
+        run: git ls-files -z '*.sh' | xargs -0 -r docker run --rm -q -v "$PWD:/src:ro" -w /src "$SHELLCHECK_IMAGE" --severity=warning
+
+      - name: Dockerfile (hadolint)
+        if: ${{ !cancelled() }}
+        run: docker run --rm -q -v "$PWD:/src:ro" -w /src "$HADOLINT_IMAGE" hadolint Dockerfile
+
+      - name: docker-compose.yml
+        if: ${{ !cancelled() }}
+        run: |
+          docker compose version
+          docker compose config -q
+
+      # Through stdin, so Node parses each file as an ES module. Given the file name, it would parse a .js file
+      # as CommonJS, or guess from its imports.
+      - name: JavaScript (ES modules)
+        if: ${{ !cancelled() }}
+        run: |
+          node --version
+          failed=0
+          for f in web/*.js; do
+            if out=$(node --input-type=module --check < "$f" 2>&1); then
+              echo "ok  $f"
+            else
+              printf '%s\n' "$out" | sed "s|\[stdin\]|$f|"
+              echo "::error file=$f::Not a valid ES module (see the log)"
+              failed=1
+            fi
+          done
+          exit "$failed"
+
+      # Strict JSON, as browsers and tileserver-gl read it: NaN and Infinity are refused too.
+      - name: JSON files
+        if: ${{ !cancelled() }}
+        run: |
+          git ls-files -z '*.json' | xargs -0 -r python3 -I -c '
+          import json, sys
+
+          def refuse(name):
+              raise ValueError(name + " is not JSON")
+
+          failed = 0
+          for path in sys.argv[1:]:
+              try:
+                  with open(path, encoding="utf-8") as f:
+                      json.load(f, parse_constant=refuse)
+                  print("ok  " + path)
+              except ValueError as e:
+                  line = getattr(e, "lineno", 1)
+                  print(f"::error file={path},line={line}::{e}")
+                  failed = 1
+          sys.exit(failed)
+          '
