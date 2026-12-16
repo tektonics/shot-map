@@ -241,3 +241,28 @@ def test_status_when_noaa_cant_be_reached(gfs):
     assert s["forecast_ran_out"] is True
     for key in ("run", "first_valid", "last_valid", "current_valid", "last_check", "updated_at"):
         assert ISO.match(s[key]), (key, s[key])
+
+
+def test_current_link_of_an_extra_field_never_points_at_another_step(gfs):
+    fetch = gfs.fetch
+    extras = [name for name in fetch.LAYER_NAMES if name not in fetch.MAIN["names"]]
+    gfs.unreachable.add(("2026121606", 9, "pgrb2b"))  # 1000 ft fields of 15Z missing; 12Z's are in
+    install(gfs, "2026121606")
+    current = gfs.data / "weather" / "current"
+    gfs.now = at("2026-12-16 14:00")
+    fetch.point_current_at_now()
+    for name in extras:
+        assert os.readlink(current / f"current-{name}-gfs-1.0.json") == f"../2026/12/16/1200-{name}-gfs-1.0.json"
+
+    gfs.now = at("2026-12-16 15:00")  # the clock moves on to the step without them
+    fetch.point_current_at_now()
+    assert os.readlink(current / "current-wind-surface-level-gfs-1.0.json") == \
+        "../2026/12/16/1500-wind-surface-level-gfs-1.0.json"
+    for name in extras:  # no link, rather than 12Z's weather as "current"
+        assert not os.path.lexists(current / f"current-{name}-gfs-1.0.json"), name
+
+    gfs.unreachable.clear()
+    fetch.fill_extras()  # filled in at a later check
+    fetch.point_current_at_now()
+    for name in extras:
+        assert os.readlink(current / f"current-{name}-gfs-1.0.json") == f"../2026/12/16/1500-{name}-gfs-1.0.json"
