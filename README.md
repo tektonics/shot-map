@@ -96,15 +96,18 @@ Map styles:
 - The start: `START_LAT` and `START_LON`, else the middle of the most detailed map.
 - Satellite and radar, part of the weather: live pictures over the weather's colours. They're the only parts that
   need internet.
-- Satellite: the clouds in the infrared (band 13), day and night alike, from NOAA's GOES-East and GOES-West, as
-  NASA GIBS's map tiles. Clear sky is see-through. The colder a cloud's top, the whiter and less see-through; the
-  coldest (storm tops, below about -50 °C) are icy blue to violet. Over the light map the clouds are grey.
-- It covers the Americas, the Atlantic, and the Pacific out to Hawaii and Alaska. It stops at the antimeridian
-  (180°): GIBS's GOES-West pictures have gaps past it.
+- Satellite: the clouds in the infrared, day and night alike: NOAA's GOES-East and GOES-West (band 13), as NASA
+  GIBS's map tiles, and EUMETSAT's Meteosat-12 (10.5 µm), from EUMETSAT's map server. Clear sky is see-through. The
+  colder a cloud's top, the whiter and less see-through; the coldest (storm tops, below about -50 °C) are icy blue to
+  violet. Over the light map the clouds are grey.
+- It covers the Americas, the Atlantic, Europe and Africa to 22.75° E, and the Pacific out to Hawaii and Alaska. Each
+  satellite draws up to halfway to the next: GOES-West to 106.2° W, GOES-East to 37.6° W. It stops at the
+  antimeridian (180°): GIBS's GOES-West pictures have gaps past it.
 - A picture every 10 minutes. GIBS lists each about 20 to 30 minutes after it's taken, but some of its tiles go
   missing on and off for a while after. So a picture is shown only once it's 40 minutes old and GIBS has listed it
-  for 5 minutes: the newest is about 40 to 50 minutes old. One with a tile that still didn't load is asked for
-  again at the next 30-second check; the one before shows till it loads whole.
+  for 5 minutes: the newest is about 40 to 50 minutes old. EUMETSAT lists each about 20 minutes after it's taken,
+  already whole; Meteosat-12's is shown from the same time as the GOES pictures. One with a tile that still didn't
+  load is asked for again at the next 30-second check; the one before shows till it loads whole.
 - It fades out from 150 km above the ground down to 15 km: the pictures are about 2 km a pixel.
 - Radar: NOAA's live US weather radar mosaic (MRMS base reflectivity), from NOAA nowCOAST's map service, partly
   see-through, over the clouds.
@@ -150,8 +153,8 @@ Bottom left, as on earth.nullschool. Click "weather" to fold it.
   Total cloud water, Mean sea-level pressure, or None. Dew point, wet bulb, misery index and wind power are worked
   out in the browser from the forecast's fields.
 - Radar, Satellite: Loop (the past hour), Now (the newest picture) or Off, and the time of the picture shown. Off
-  asks NOAA or NASA for nothing: pick it on a computer without internet. "only at the present" when the clock is
-  away from now.
+  asks NOAA, NASA or EUMETSAT for nothing: pick it on a computer without internet. "only at the present" when the
+  clock is away from now.
 - Click the globe for the wind and the overlay's value at that spot (click a value for other units, × clears).
 - The menu's choices are remembered per device.
 
@@ -197,7 +200,7 @@ In a `.env` file beside `docker-compose.yml`. All optional.
 | `web/layers.js` | The Layers panel: a row and an on/off switch for each layer |
 | `web/map.js` | The map layer: the map-pictures service's pictures, light or dark |
 | `web/weather.js` | The weather layer: overlays and wind streaks from the saved forecast |
-| `web/satellite.js` | The satellite: NASA GIBS's GOES infrared pictures, read back to temperatures and drawn as clouds only |
+| `web/satellite.js` | The satellite: GOES pictures from NASA GIBS and Meteosat's from EUMETSAT, in the infrared, read back to temperatures and drawn as clouds only |
 | `web/radar.js` | The radar: NOAA nowCOAST's live US radar |
 | `web/live.js` | What the satellite and radar share: Loop, Now or Off, the loop, only while the clock is at now |
 | `web/overlays.js`, `web/earth-colors.js` | What each overlay shows and its colours (Earth's scales, MIT: `web/LICENSE-earth.md`) |
@@ -231,6 +234,9 @@ In a `.env` file beside `docker-compose.yml`. All optional.
   GIBS imagery is NASA open data and needs no key. Credited on the globe. "We acknowledge the use of imagery
   provided by services from NASA's Global Imagery Browse Services (GIBS), part of NASA's Earth Science Data and
   Information System (ESDIS)."
+- Satellite: EUMETSAT's map server's pictures of Meteosat-12 (MTG FCI, 10.5 µm). EUMETSAT's data policy makes
+  these pictures "Core": free for any use, CC BY 4.0, and they need no key. Credited on the globe as the policy
+  asks: "Contains modified EUMETSAT Meteosat data" and the year.
 - Radar: NOAA nowCOAST's map service, from NWS and OAR's MRMS mosaic. US government data; the service lists no
   fees or access constraints and needs no key. Credited on the globe.
 - Map data: © OpenStreetMap contributors (ODbL), in Protomaps' basemap, credited on the globe. N.O.M.A.D.'s state
