@@ -1,6 +1,7 @@
 // The satellite's rules (web/satellite.js): which picture times it takes from GIBS's answers (Loop, Now, Off), how it
 // asks, what it does with a picture with a tile that didn't load, when the status line asks whether this computer is
-// online, how GIBS's colours read back as temperatures, how those are drawn, and the fade near the ground.
+// online, how GIBS's colours read back as temperatures, the edge of each satellite's disc, how those are drawn, and
+// the fade near the ground.
 // Run: node --test tests/js/
 // satellite.js imports Cesium, which the page loads from its import map; here "cesium" is a stand-in with only what
 // the satellite's picture layers need: a test raises a provider's errorEvent, as Cesium does for a tile that didn't
@@ -30,7 +31,7 @@ registerHooks({
     ? { url: "data:text/javascript," + encodeURIComponent(CESIUM), shortCircuit: true }
     : next(specifier, context),
 });
-const { Event } = await import("cesium");
+const { Event, UrlTemplateImageryProvider } = await import("cesium");
 // The page's canvas, as far as redrawing a tile uses it.
 globalThis.document = {
   createElement: () => ({
@@ -42,7 +43,7 @@ globalThis.document = {
   }),
 };
 const { domainTimes, frameTimes, domainsUrl, tilesUrl, temperatures, cloudColor, cloudsOnly, fade, settled, PALETTE,
-  CLEAR, ASK_MS, SETTLE_MS, FADE, SATELLITES, MIN_AGE_MS, oldEnough, SatelliteLayer } =
+  CLEAR, ASK_MS, SETTLE_MS, FADE, SATELLITES, MIN_AGE_MS, oldEnough, SatelliteLayer, EDGE, hideDiscEdge } =
   await import("../../web/satellite.js");
 const { timeParameter } = await import("../../web/live.js");
 
@@ -394,6 +395,128 @@ test("a few sharp storm edges in a clear sky don't make it a storm top", () => {
   });
   const temps = temperatures(rgba, 40, 40);
   assert.ok(Math.abs(temps[0] - 17.9) < 1, String(temps[0]));
+});
+
+test("a storm top still reads as one with its coldest greys, the lighter ones, and pink inside it", () => {
+  // From the outside in: dark red (-69.6 °C), the greys (102: -74.6 °C), the lighter greys (230: -79.6 °C), pink.
+  const rgba = tile(14, 14, (x, y) => {
+    const ring = Math.min(x, y, 13 - x, 13 - y);
+    return ring < 2 ? colour(-69.6) : ring < 4 ? [102, 102, 102] : ring < 5 ? [230, 230, 230] : colour(-81);
+  });
+  const temps = temperatures(rgba, 14, 14);
+  assert.ok(Math.abs(temps[3 * 14 + 7] - -74.6) < 1, String(temps[3 * 14 + 7]));
+  assert.ok(Math.abs(temps[4 * 14 + 7] - -79.6) < 1, String(temps[4 * 14 + 7]));
+});
+
+// Like GIBS's tile 6/28/32 of GOES-East at night (0 to 5.6° E, 16.6 to 21.9° N: the Sahara, cloudless): the ground's
+// greys, then the white and lighter greys GIBS draws the edge of the disc in, then off the disc.
+const SAHARA = { x: 32, y: 28, level: 6 };
+const sahara = () => tile(256, 256, (x, y) => {
+  if (x >= 240) return [0, 0, 0, 0];
+  if (x >= 200) return [[255, 255, 255], [230, 230, 230], [216, 216, 216]][(x + y) % 3];
+  const v = 130 + (7 * x + 3 * y) % 21;
+  return [v, v, v];
+});
+
+test("ground ringed only by the disc's white and lighter greys reads as the ground, not a storm top", () => {
+  const temps = temperatures(sahara(), 256, 256);
+  let ground = 0;
+  for (let i = 0; i < temps.length; i++) if (i % 256 < 200) {
+    // The ground's greys (130 to 150: +2 to -8 °C, the ground seen at a slant), not a storm top's -75 °C.
+    assert.ok(temps[i] > -20, `pixel ${i % 256}, ${Math.floor(i / 256)}: ${temps[i]} °C`);
+    ground++;
+  }
+  assert.equal(ground, 200 * 256);
+  // With the edge of the disc see-through too: the edge not drawn, the ground no thicker than the ground's greys go.
+  const rgba = sahara();
+  hideDiscEdge(rgba, 256, 256, { ...SAHARA, longitude: SATELLITES[0].longitude });
+  cloudsOnly(rgba, 256, 256);
+  for (let i = 0; i < 256 * 256; i++) {
+    assert.ok(i % 256 >= 200 ? rgba[i * 4 + 3] === 0 : rgba[i * 4 + 3] < cloudColor(-20)[3], `pixel ${i % 256}`);
+  }
+});
+
+// Where the middle of a pixel of tile x, y at level is: [latitude, longitude] in degrees. Rows north first.
+const place = (x, y, level, i, j, size = 256) => [
+  Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + (j + 0.5) / size) / 2 ** level))) * 180 / Math.PI,
+  (x + (i + 0.5) / size) / 2 ** level * 360 - 180,
+];
+// The great-circle distance (degrees) from the point under a satellite at longitude, from the two places' directions.
+const fromUnder = ([lat, lon], longitude) => {
+  const r = Math.PI / 180;
+  const a = [Math.cos(lat * r) * Math.cos(lon * r), Math.cos(lat * r) * Math.sin(lon * r), Math.sin(lat * r)];
+  return Math.acos(a[0] * Math.cos(longitude * r) + a[1] * Math.sin(longitude * r)) / r;
+};
+const alphaAt = (rgba, i, j, size = 256) => rgba[(j * size + i) * 4 + 3];
+
+test("the edge of each disc is see-through: farther than 78.5° from the point under the satellite", () => {
+  // GIBS's white and light greys start 79.25° from it at the nearest (measured).
+  assert.equal(EDGE, 78.5);
+  // GOES-East's east edge near Gao (6/28/32), its north edge under it (6/8/18), the Sahara and Arabia at level 3,
+  // and the whole map at level 0, for both.
+  for (const [s, x, y, level] of [[0, 32, 28, 6], [0, 18, 8, 6], [0, 4, 3, 3], [0, 0, 0, 0], [1, 0, 0, 0]]) {
+    const { longitude } = SATELLITES[s], rgba = tile(256, 256, () => [102, 102, 102]);
+    hideDiscEdge(rgba, 256, 256, { x, y, level, longitude });
+    let hidden = 0, kept = 0;
+    for (let j = 0; j < 256; j++) for (let i = 0; i < 256; i++) {
+      const d = fromUnder(place(x, y, level, i, j), longitude);
+      if (Math.abs(d - EDGE) < 1e-6) continue;
+      assert.equal(alphaAt(rgba, i, j), d > EDGE ? 0 : 255, `${level}/${y}/${x} pixel ${i}, ${j}: ${d}°`);
+      if (d > EDGE) hidden++;
+      else kept++;
+    }
+    assert.ok(hidden > 1000 && kept > 1000, `${level}/${y}/${x}: ${hidden} hidden, ${kept} kept`);
+  }
+  // Near Gao: 0° E kept, from 4.4° E (where GIBS's white and light greys are in that tile) hidden.
+  const gao = tile(256, 256, () => [102, 102, 102]);
+  hideDiscEdge(gao, 256, 256, { ...SAHARA, longitude: SATELLITES[0].longitude });
+  for (let j = 0; j < 256; j++) {
+    assert.equal(alphaAt(gao, 0, j), 255);
+    for (let i = Math.ceil(4.4 / 5.625 * 256); i < 256; i++) assert.equal(alphaAt(gao, i, j), 0);
+  }
+});
+
+test("the edge of the disc is where it is, whichever way up the tile comes", () => {
+  // GOES-East's north edge under it (6/8/18: 79.2° to 78.1° N): the north of the tile hidden, the south kept.
+  const tileAt = { x: 18, y: 8, level: 6, longitude: SATELLITES[0].longitude };
+  const north = tile(256, 256, () => [102, 102, 102]), south = tile(256, 256, () => [102, 102, 102]);
+  hideDiscEdge(north, 256, 256, tileAt);
+  hideDiscEdge(south, 256, 256, { ...tileAt, flipped: true });  // south row first, as Cesium's ImageBitmaps come
+  assert.equal(alphaAt(north, 128, 0), 0);
+  assert.equal(alphaAt(north, 128, 255), 255);
+  for (let j = 0; j < 256; j++) for (let i = 0; i < 256; i++) assert.equal(alphaAt(south, i, j), alphaAt(north, i, 255 - j));
+});
+
+test("each tile from GIBS is drawn with the edge of its own satellite's disc see-through, whichever way up", async (t) => {
+  // The page's canvas, handing over a tile of cloud (-40 °C) and keeping what's drawn back.
+  let drawn = null;
+  const canvas = { getContext: () => ({
+    drawImage() {},
+    getImageData: (x, y, width, height) => ({ data: tile(width, height, () => colour(-40)) }),
+    putImageData: (pixels) => { drawn = pixels.data; },
+  }) };
+  t.mock.property(globalThis, "document", { createElement: () => canvas });
+  let image = { width: 256, height: 256 };  // an image, rows north first
+  t.mock.method(UrlTemplateImageryProvider.prototype, "requestImage", () => Promise.resolve(image));
+  const [east, west] = new SatelliteLayer().pictures(at("2026-12-16T21:10:00Z")).map((l) => l.imageryProvider);
+  // Near Gao: GOES-East's west of the tile drawn, its east (the edge of the disc) not; nothing of GOES-West's.
+  await east.requestImage(32, 28, 6);
+  assert.ok(alphaAt(drawn, 0, 128) > 150 && alphaAt(drawn, 255, 128) === 0);
+  await west.requestImage(32, 28, 6);
+  assert.ok(drawn.every((v, k) => k % 4 !== 3 || v === 0));
+  // GOES-East's north edge, 6/8/18: an image, north first; an ImageBitmap, south first.
+  await east.requestImage(18, 8, 6);
+  assert.ok(alphaAt(drawn, 128, 0) === 0 && alphaAt(drawn, 128, 255) > 150);
+  globalThis.ImageBitmap = class { width = 256; height = 256; close() {} };
+  globalThis.createImageBitmap = async (from) => from;
+  try {
+    image = new ImageBitmap();
+    await east.requestImage(18, 8, 6);
+    assert.ok(alphaAt(drawn, 128, 0) > 150 && alphaAt(drawn, 128, 255) === 0);
+  } finally {
+    delete globalThis.ImageBitmap;
+    delete globalThis.createImageBitmap;
+  }
 });
 
 test("clear sky is see-through; clouds the colder the less see-through; the coldest tops tinted", () => {

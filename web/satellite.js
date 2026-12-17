@@ -6,6 +6,9 @@
 //   colder, so the higher, their tops; the coldest (below about -50 °C, storm tops) icy blue to violet.
 // - Each satellite draws where it's the nearer: GOES-East (75.2° W) east of 106.2° W, GOES-West (137.2° W) west of
 //   it to the antimeridian. The Americas, the Atlantic, and the Pacific out to Hawaii and Alaska.
+// - Not the edge of each satellite's disc: it sees the ground there at a steep slant, and GIBS draws even clear
+//   ground there as cold as the coldest storm tops. Only within 78.5° (great circle) of the point under it: GOES-East
+//   ends about 3° E at the equator, and both about 78.5° N and S under them, less away from them.
 // - A picture every 10 minutes. GIBS lists each about 20 to 30 minutes after it's taken, but some of its tiles still
 //   go missing on and off for minutes after that (seen up to 36 minutes after it was taken). Every 2 minutes it asks
 //   GIBS which pictures it has (DescribeDomains). It uses a picture only once it's 40 minutes old (from when the
@@ -34,12 +37,21 @@ export const SETTLE_MS = 5 * 60e3;       // and GIBS has listed it this long
 export const FADE = [15e3, 150e3];        // metres above the ground: gone below the first, whole above the second
 const LIGHT_GROUND = 0.6;               // over the light map the clouds are drawn this bright (grey), so they show
 const SPLIT = -106.2;                     // halfway between the two satellites
-// West, south, east, north in degrees: each satellite's side, to the edge of what it sees. GOES-West's stops at the
-// antimeridian: GIBS has gaps in its pictures past it, out to 141° E.
+// The longitude of the point under each satellite (on the equator), and west, south, east, north in degrees: its
+// side, to the edge of what it sees. GOES-West's stops at the antimeridian: GIBS has gaps in its pictures past it,
+// out to 141° E.
 export const SATELLITES = [
-  { name: "GOES-East", layer: "GOES-East_ABI_Band13_Clean_Infrared", rectangle: [SPLIT, -81.3, 7, 81.3] },
-  { name: "GOES-West", layer: "GOES-West_ABI_Band13_Clean_Infrared", rectangle: [-180, -81.3, SPLIT, 81.3] },
+  { name: "GOES-East", layer: "GOES-East_ABI_Band13_Clean_Infrared", longitude: -75.2,
+    rectangle: [SPLIT, -81.3, 7, 81.3] },
+  { name: "GOES-West", layer: "GOES-West_ABI_Band13_Clean_Infrared", longitude: -137.2,
+    rectangle: [-180, -81.3, SPLIT, 81.3] },
 ];
+// The edge of each satellite's disc, 81.3° (great circle) from the point under it: it sees the ground there at a
+// steep slant, through so much air that GIBS draws it in its coldest colours, white and light greys, as cold as the
+// coldest storm tops. Measured (both satellites, every zoom, four times of day): those start 79.25° from the point
+// under it at the nearest (the north edge), 80° on GOES-East's east edge. Pixels farther than EDGE are see-through.
+export const EDGE = 78.5;
+const RAD = Math.PI / 180;
 const CREDIT = "Satellite: NASA GIBS, NOAA GOES-East and GOES-West";
 
 // GIBS's colour scale for band 13 (gibs.earthdata.nasa.gov/colormaps/v1.3/Clean_Longwave_Infrared_Window_Band.xml),
@@ -121,13 +133,16 @@ function colourTemp(r, g, b) {
 // The temperature (°C) at each pixel of one of GIBS's tiles (RGBA), NaN where it has none. The coloured part of
 // its scale reads straight back. A grey reads two ways, so each patch of greys takes the reading its coloured
 // neighbours agree with: a storm top's greys border dark red (-70 °C) or pink (-81 °C), low clouds' border cyan
-// (-19 °C). A patch with no such neighbour in its tile reads as the ground and low clouds.
+// (-19 °C). Only colours count, not the lighter greys read as storm tops straight away: GIBS draws the edge of the
+// disc in those too, around the ground's greys. A patch with no coloured neighbour in its tile reads as the ground
+// and low clouds.
 export function temperatures(rgba, width, height) {
   const n = width * height, temp = new Float32Array(n).fill(NaN), grey = new Int16Array(n).fill(-1);
+  const coloured = new Uint8Array(n);
   for (let i = 0, k = 0; i < n; i++, k += 4) {
     if (rgba[k + 3] < 128) continue;  // off the satellite's disc
     const r = rgba[k], g = rgba[k + 1], b = rgba[k + 2];
-    if (Math.max(r, g, b) - Math.min(r, g, b) > GREY_SPREAD) temp[i] = colourTemp(r, g, b);
+    if (Math.max(r, g, b) - Math.min(r, g, b) > GREY_SPREAD) [temp[i], coloured[i]] = [colourTemp(r, g, b), 1];
     else {
       const v = Math.round((r + g + b) / 3);
       if (v > LIGHTEST_WARM) temp[i] = COLD[v];
@@ -149,7 +164,7 @@ export function temperatures(rgba, width, height) {
             seen[j] = 1;
             patch[size++] = j;
           }
-        } else if (temp[j] === temp[j]) {  // a neighbour with a temperature (not NaN)
+        } else if (coloured[j]) {
           edge++;
           if (Math.abs(WARM[v] - temp[j]) <= AGREE) warm++;
           else if (Math.abs(COLD[v] - temp[j]) <= AGREE) cold++;
@@ -195,6 +210,20 @@ export function cloudsOnly(rgba, width, height) {
   for (let i = 0; i < temp.length; i++) {
     const t = temp[i], k = t === t ? Math.max(0, Math.min(320, Math.round((t + 100) * 2))) * 4 : -1;
     for (let c = 0; c < 4; c++) rgba[i * 4 + c] = k < 0 ? 0 : TABLE[k + c];
+  }
+}
+
+// The edge of the disc made see-through (RGBA, in place) in one of GIBS's tiles, x, y at level as in its URL, of
+// the satellite at longitude: each pixel farther than EDGE from the point under it. Rows north first, or south first
+// when flipped.
+export function hideDiscEdge(rgba, width, height, { x, y, level, longitude, flipped = false }) {
+  const tiles = 2 ** level, cut = Math.cos(EDGE * RAD);
+  const across = Float64Array.from({ length: width }, (_, i) =>
+    Math.cos(((x + (i + 0.5) / width) / tiles * 360 - 180 - longitude) * RAD));
+  for (let j = 0; j < height; j++) {
+    const down = (y + ((flipped ? height - 1 - j : j) + 0.5) / height) / tiles;  // 0 at the map's top, 1 at its bottom
+    const along = Math.cos(Math.atan(Math.sinh(Math.PI * (1 - 2 * down))));     // cos of its latitude
+    for (let i = 0; i < width; i++) if (along * across[i] < cut) rgba[(j * width + i) * 4 + 3] = 0;
   }
 }
 
@@ -259,9 +288,10 @@ export function oldEnough(times, nowMs) {
   return times.filter((t) => nowMs - t >= MIN_AGE_MS);
 }
 
-// One tile drawn again as clouds only. Cesium hands its tiles over already turned for the graphics card
-// (ImageBitmap); the same kind goes back, and the redraw doesn't care which way up it is.
-async function redraw(image) {
+// One tile drawn again as clouds only, the edge of the disc see-through (tile: its x, y, level and the satellite's
+// longitude). Cesium hands its tiles over already turned for the graphics card: an ImageBitmap, upside down (south
+// row first), else an image it turns itself, the right way up. The same kind goes back.
+async function redraw(image, tile) {
   const canvas = document.createElement("canvas");
   canvas.width = image.width;
   canvas.height = image.height;
@@ -270,6 +300,7 @@ async function redraw(image) {
   const bitmap = typeof ImageBitmap !== "undefined" && image instanceof ImageBitmap;
   if (bitmap) image.close();
   const pixels = g.getImageData(0, 0, canvas.width, canvas.height);
+  hideDiscEdge(pixels.data, canvas.width, canvas.height, { ...tile, flipped: bitmap });
   cloudsOnly(pixels.data, canvas.width, canvas.height);
   g.putImageData(pixels, 0, 0);
   return bitmap ? createImageBitmap(canvas, { premultiplyAlpha: "none" }) : canvas;
@@ -378,7 +409,7 @@ export class SatelliteLayer extends LiveLayer {
       const load = provider.requestImage.bind(provider);
       provider.requestImage = (x, y, level, request) => load(x, y, level, request)?.then((image) => {
         this._answered();
-        return redraw(image);
+        return redraw(image, { x, y, level, longitude: s.longitude });
       });
       const layer = new Cesium.ImageryLayer(provider, { rectangle: Cesium.Rectangle.fromDegrees(...s.rectangle) });
       // Cesium's TileProviderError: its error is the request's, with the status code when GIBS answered (404: a tile
