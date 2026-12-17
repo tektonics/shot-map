@@ -1,58 +1,121 @@
-// The satellite, part of the weather: the clouds as NOAA's GOES-East and GOES-West see them in the infrared (ABI
-// band 13, the "clean" longwave window at 10.3 µm), day and night alike, from NASA GIBS's map tiles. Over the map and
-// the weather's colours, under the radar. Set in the weather menu.
-// - Clouds only: GIBS draws the ground too, in its colour scale of how cold each spot is. Each tile is read back to
-//   temperatures in the browser and drawn again: clear sky see-through; clouds whiter and less see-through the
-//   colder, so the higher, their tops; the coldest (below about -50 °C, storm tops) icy blue to violet.
-// - Each satellite draws where it's the nearer: GOES-East (75.2° W) east of 106.2° W, GOES-West (137.2° W) west of
-//   it to the antimeridian. The Americas, the Atlantic, and the Pacific out to Hawaii and Alaska.
+// The satellite, part of the weather: the clouds in the infrared, day and night alike, as NOAA's GOES-East and
+// GOES-West see them (ABI band 13, the "clean" longwave window at 10.3 µm), from NASA GIBS's map tiles, and as
+// EUMETSAT's Meteosat-12 sees them (FCI's 10.5 µm window), from EUMETSAT's map server. Over the map and the weather's
+// colours, under the radar. Set in the weather menu.
+// - Clouds only: GIBS draws the ground too, in its colour scale of how cold each spot is, and EUMETSAT in greys. Each
+//   tile is read back to temperatures in the browser and drawn again: clear sky see-through; clouds whiter and less
+//   see-through the colder, so the higher, their tops; the coldest (below about -50 °C, storm tops) icy blue to
+//   violet.
+// - Each satellite draws where it's the nearest, its side ending halfway to the next: GOES-West (137.2° W) from the
+//   antimeridian to 106.2° W, GOES-East (75.2° W) to 37.6° W, Meteosat-12 (0°) to 22.75° E (halfway to Meteosat over
+//   the Indian Ocean, 45.5° E). The Americas, the Atlantic, Europe and Africa, and the Pacific out to Hawaii and
+//   Alaska.
 // - Not the edge of each satellite's disc: it sees the ground there at a steep slant, and GIBS draws even clear
-//   ground there as cold as the coldest storm tops. Only within 78.5° (great circle) of the point under it: GOES-East
-//   ends about 3° E at the equator, and both about 78.5° N and S under them, less away from them.
-// - A picture every 10 minutes. GIBS lists each about 20 to 30 minutes after it's taken, but some of its tiles still
-//   go missing on and off for minutes after that (seen up to 36 minutes after it was taken). Every 2 minutes it asks
-//   GIBS which pictures it has (DescribeDomains). It uses a picture only once it's 40 minutes old (from when the
-//   satellite took it) and GIBS has listed it for 5 minutes, from the moment the page opens: the newest shown is
-//   about 40 to 50 minutes old. Loop: the past hour of those both satellites have. Now: the newest.
-//   How they're shown, and only at the present: live.js, which it shares with the radar.
+//   ground there as cold as the coldest storm tops. Only within 78.5° (great circle) of the point under it: about
+//   78.5° N and S under it, less away from it. EUMETSAT's pictures of Meteosat-12 stop at 77° N and S.
+// - A picture every 10 minutes from each. GIBS lists each about 20 to 30 minutes after it's taken, but some of its
+//   tiles still go missing on and off for minutes after that (seen up to 36 minutes after it was taken). Every 2
+//   minutes it asks GIBS which pictures it has (DescribeDomains), and EUMETSAT (GetCapabilities). It uses a picture
+//   from GIBS only once it's 40 minutes old (from when the satellite took it) and GIBS has listed it for 5 minutes,
+//   from the moment the page opens: the newest shown is about 40 to 50 minutes old.
+// - A frame every 10 minutes on the clock: each satellite's newest picture at or before it, if it's less than a step
+//   (how often that satellite takes one) older, so one taking a picture every 15 minutes shows each in one or two
+//   frames. Only frames every satellite has a picture for, so the parts always match. Loop: the past hour of them.
+//   Now: the newest. How they're shown, and only at the present: live.js, which it shares with the radar.
+// - A satellite with no picture to use (its source has listed nothing from it in the past 3 hours, or nothing yet
+//   old enough) is out: the frames are made from the others, its side is left blank, and the status line names it
+//   and its source. One that's only behind still holds every frame back to its newest. When it's back, the frames
+//   made without it are made again, each standing in till its new one is ready.
+// - EUMETSAT lists each picture about 20 minutes after it's taken, already whole, and draws it in greys: each
+//   satellite's read back to temperatures by a scale of its own, measured against a neighbour's.
 // - A picture with a tile that still didn't load isn't whole, so never ready: the one before stands in, and Loop
 //   leaves it out. At the next 30-second check it's asked for again (new picture layers, all its tiles anew), till
 //   it loads whole.
-// - A tile GIBS answered for but hasn't got (404) only leaves such a hole. The status line asks whether this computer
-//   is online only for a tile that got no answer at all (offline, DNS, refused), and the line goes once GIBS answers
-//   again (a tile, or which pictures it has).
+// - A tile its source answered for but hasn't got (404) only leaves such a hole. The status line asks whether this
+//   computer is online only for a tile that got no answer at all (offline, DNS, refused), naming its source (NASA
+//   GIBS or EUMETSAT), and the line goes once that source answers again (a tile, or which pictures it has).
 // - Fades out from 150 km above the ground down to 15 km: the pictures are about 2 km a pixel.
 // - Over the light map the clouds are drawn grey, else white clouds would hardly show on it.
 // Copyright 2026 Lono Collective. Licensed under Apache-2.0.
 import * as Cesium from "cesium";
 import { LiveLayer, LOOP_MS, timeParameter } from "./live.js";
 
-const GIBS = "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best";
+const GIBS_URL = "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best";
 const MATRIX = "GoogleMapsCompatible_Level6";  // zoom 0 to 6: about 2.4 km a pixel at the equator, 1.7 km in the US
-const MAXIMUM_LEVEL = 6;
-export const ASK_MS = 2 * 60e3;          // how often it asks GIBS which pictures it has
+const EUMETSAT_URL = "https://view.eumetsat.int/geoserver";
+const MAXIMUM_LEVEL = 6;                 // EUMETSAT's tiles too: as fine as GIBS's
+export const ASK_MS = 2 * 60e3;          // how often it asks which pictures there are
 export const LOOK_BACK_MS = 3 * 3600e3;  // nothing older than this is shown
-export const MIN_AGE_MS = 40 * 60e3;     // a picture is used only once it's this old, from when the satellite took it
+export const STEP_MS = 10 * 60e3;        // a frame every 10 minutes on the clock
+export const MIN_AGE_MS = 40 * 60e3;     // a picture from GIBS is used only once it's this old, from when it was taken
 export const SETTLE_MS = 5 * 60e3;       // and GIBS has listed it this long
 export const FADE = [15e3, 150e3];        // metres above the ground: gone below the first, whole above the second
 const LIGHT_GROUND = 0.6;               // over the light map the clouds are drawn this bright (grey), so they show
-const SPLIT = -106.2;                     // halfway between the two satellites
-// The longitude of the point under each satellite (on the equator), and west, south, east, north in degrees: its
-// side, to the edge of what it sees. GOES-West's stops at the antimeridian: GIBS has gaps in its pictures past it,
-// out to 141° E.
+const SPLIT = -106.2;                     // halfway between the two GOES
+const ATLANTIC = -37.6;                   // halfway between GOES-East and Meteosat-12
+const AFRICA = 22.75;                     // halfway between Meteosat-12 and Meteosat over the Indian Ocean (45.5° E)
+const GIBS_CREDIT = "Satellite: NASA GIBS, NOAA GOES-East and GOES-West";
+
+// Where a satellite's pictures come from: its name, for the status line; how to ask it which pictures the satellite
+// has (url) and read its answer (times, ms, oldest first); how old a picture must be (minAge, ms, from when it was
+// taken) and how long listed (settle, ms) before it's used; the picture layer's tiles for one time (provider, with
+// Cesium's options); and its credit.
+export const GIBS = {
+  name: "NASA GIBS",
+  url: (s, nowMs) => domainsUrl(s.layer, nowMs),
+  times: (text) => domainTimes(text),
+  minAge: MIN_AGE_MS,
+  settle: SETTLE_MS,
+  provider: (s, time, options) => new Cesium.UrlTemplateImageryProvider({ url: tilesUrl(s.layer, time), ...options }),
+  credit: () => GIBS_CREDIT,
+};
+// EUMETSAT's map server (WMS): it lists each layer's times in its GetCapabilities, and answers a time it hasn't got
+// with the nearest it has. A picture is whole once listed, so it's used at once.
+export const EUMETSAT = {
+  name: "EUMETSAT",
+  url: (s) => capabilitiesUrl(s.layer),
+  times: (text, nowMs) => layerTimes(text, nowMs),
+  minAge: 0,
+  settle: 0,
+  provider: (s, time, options) => new Cesium.WebMapServiceImageryProvider({
+    url: `${EUMETSAT_URL}/wms`,
+    layers: s.layer,
+    parameters: { version: "1.3.0", format: "image/png", transparent: true, styles: "", time: timeParameter(time) },
+    crs: "EPSG:3857",
+    enablePickFeatures: false,
+    ...options,
+  }),
+  // As EUMETSAT's data policy asks (article 6.3), the year it's shown.
+  credit: (time) => `Satellite: Contains modified EUMETSAT Meteosat data ${new Date(time).getUTCFullYear()}`,
+};
+
+// Each satellite: its source (GIBS unless it says otherwise) and layer there; the longitude of the point under it
+// (on the equator); west, south, east, north in degrees: its side, to the edge of what it sees; how often it takes a
+// picture (step, ms: 10 minutes unless it says otherwise); and, from EUMETSAT, how its greys read as temperatures
+// (greys, from greyScale). GOES-West's side stops at the antimeridian: GIBS has gaps in its pictures past it, out to
+// 141° E.
 export const SATELLITES = [
   { name: "GOES-East", layer: "GOES-East_ABI_Band13_Clean_Infrared", longitude: -75.2,
-    rectangle: [SPLIT, -81.3, 7, 81.3] },
+    rectangle: [SPLIT, -81.3, ATLANTIC, 81.3] },
   { name: "GOES-West", layer: "GOES-West_ABI_Band13_Clean_Infrared", longitude: -137.2,
     rectangle: [-180, -81.3, SPLIT, 81.3] },
+  // MTG's FCI, 10.5 µm, the fine (1 km) pictures. Its greys, white the coldest, read as GOES-East's temperatures
+  // where both see the Atlantic at the same slant (45° to 30° W, 5 times of day and night, 1 million pixels of even
+  // patches): within 0.3 °C on average, about 0.44 °C a grey. 1 and 254 are its ends: that warm or cold, or more.
+  { name: "Meteosat-12", source: EUMETSAT, layer: "mtg_fd:ir105_hrfi", longitude: 0,
+    rectangle: [ATLANTIC, -81.3, AFRICA, 81.3],
+    greys: greyScale([[1, 34], [3, 29.5], [25, 20], [49, 9.5], [73, -1], [97, -12], [121, -21.5], [146, -33],
+      [170, -43.5], [194, -53.5], [218, -61], [242, -71.5], [254, -77.5]]) },
 ];
+const sourceOf = (s) => s.source ?? GIBS;
+const stepOf = (s) => s.step ?? STEP_MS;
+const satelliteOf = new WeakMap();  // each picture layer's satellite
 // The edge of each satellite's disc, 81.3° (great circle) from the point under it: it sees the ground there at a
 // steep slant, through so much air that GIBS draws it in its coldest colours, white and light greys, as cold as the
 // coldest storm tops. Measured (both satellites, every zoom, four times of day): those start 79.25° from the point
 // under it at the nearest (the north edge), 80° on GOES-East's east edge. Pixels farther than EDGE are see-through.
 export const EDGE = 78.5;
 const RAD = Math.PI / 180;
-const CREDIT = "Satellite: NASA GIBS, NOAA GOES-East and GOES-West";
 
 // GIBS's colour scale for band 13 (gibs.earthdata.nasa.gov/colormaps/v1.3/Clean_Longwave_Infrared_Window_Band.xml),
 // coldest first, as rrggbb: one colour for each 1 °C from -92.1 to -31.1, then each 0.5 °C to 56.9, then warmer.
@@ -179,6 +242,31 @@ export function temperatures(rgba, width, height) {
   return temp;
 }
 
+// A satellite's greys read as temperatures, from EUMETSAT's: knots [grey, °C], darkest first, as measured against a
+// neighbour's temperatures where both see the same place. Each grey, 0 to 255, along the straight lines between
+// them, and past the ends as the end.
+export function greyScale(knots) {
+  return Float32Array.from({ length: 256 }, (_, v) => {
+    const k = knots.findIndex(([grey]) => grey >= v);
+    if (k <= 0) return knots[k < 0 ? knots.length - 1 : 0][1];
+    const [g0, t0] = knots[k - 1], [g1, t1] = knots[k];
+    return t0 + (t1 - t0) * (v - g0) / (g1 - g0);
+  });
+}
+
+// The temperature (°C) at each pixel of one of EUMETSAT's tiles (RGBA, greys), by the satellite's greys (from
+// greyScale), NaN off its disc.
+export function greyTemperatures(rgba, width, height, greys) {
+  const temp = new Float32Array(width * height).fill(NaN);
+  for (let i = 0, k = 0; i < temp.length; i++, k += 4) {
+    if (rgba[k + 3] >= 128) temp[i] = greys[Math.round((rgba[k] + rgba[k + 1] + rgba[k + 2]) / 3)];
+  }
+  return temp;
+}
+
+// How a satellite's tiles read as temperatures: GIBS's colours, or its own greys.
+const reading = (s) => s.greys ? (rgba, width, height) => greyTemperatures(rgba, width, height, s.greys) : temperatures;
+
 // How each temperature (°C) is drawn, warmest first: [°C, red, green, blue, alpha]. Clear sky and the ground,
 // warmer than CLEAR, are see-through.
 const STOPS = [
@@ -204,9 +292,9 @@ export function cloudColor(t) {
 const TABLE = new Uint8ClampedArray(321 * 4);
 for (let i = 0; i <= 320; i++) TABLE.set(cloudColor(-100 + i / 2), i * 4);
 
-// Draws one of GIBS's tiles (RGBA, in place) as clouds only.
-export function cloudsOnly(rgba, width, height) {
-  const temp = temperatures(rgba, width, height);
+// Draws one tile (RGBA, in place) as clouds only, read as temperatures by read: GIBS's colours, else as given.
+export function cloudsOnly(rgba, width, height, read = temperatures) {
+  const temp = read(rgba, width, height);
   for (let i = 0; i < temp.length; i++) {
     const t = temp[i], k = t === t ? Math.max(0, Math.min(320, Math.round((t + 100) * 2))) * 4 : -1;
     for (let c = 0; c < 4; c++) rgba[i * 4 + c] = k < 0 ? 0 : TABLE[k + c];
@@ -233,18 +321,32 @@ export function fade(height) {
   return Math.max(0, Math.min(1, (Math.log10(Math.max(height, 1)) - near) / (far - near)));
 }
 
-// The times (ms, oldest first) in GIBS's DescribeDomains answer: periods like
-// 2026-12-16T19:40:00Z/2026-12-16T21:20:00Z/PT10M, and single times, comma-separated.
-export function domainTimes(xml) {
-  const domain = /<Domain>([^<]*)<\/Domain>/.exec(xml);
+// The times (ms, oldest first) in a list of periods like 2026-12-16T19:40:00Z/2026-12-16T21:20:00Z/PT10M and single
+// times, comma-separated: those from `from` (ms) on.
+function listTimes(list, from = -Infinity) {
   const times = new Set();
-  for (const part of domain ? domain[1].split(",") : []) {
+  for (const part of list.split(",")) {
     const [start, end = start, period = "PT10M"] = part.trim().split("/");
-    const from = Date.parse(start), to = Date.parse(end), step = duration(period);
-    if (!Number.isFinite(from) || !Number.isFinite(to) || !(step > 0)) continue;
-    for (let t = from; t <= to && times.size < 10000; t += step) times.add(t);
+    const first = Date.parse(start), last = Date.parse(end), step = duration(period);
+    if (!Number.isFinite(first) || !Number.isFinite(last) || !(step > 0)) continue;
+    const skip = first < from ? Math.ceil((from - first) / step) * step : 0;
+    for (let t = first + skip; t <= last && times.size < 10000; t += step) times.add(t);
   }
   return [...times].sort((a, b) => a - b);
+}
+
+// The times (ms, oldest first) in GIBS's DescribeDomains answer: periods and single times.
+export function domainTimes(xml) {
+  const domain = /<Domain>([^<]*)<\/Domain>/.exec(xml);
+  return domain ? listTimes(domain[1]) : [];
+}
+
+// The times (ms, oldest first) in EUMETSAT's GetCapabilities answer for one layer: its time dimension, one period
+// from its first picture (years ago) to the newest, like 2024-09-23T00:00:00.000Z/2026-12-17T13:10:00.000Z/PT10M.
+// Only those of the 3 hours before nowMs, and any later.
+export function layerTimes(xml, nowMs) {
+  const dimension = /<Dimension name="time"[^>]*>([^<]*)<\/Dimension>/.exec(xml);
+  return dimension ? listTimes(dimension[1], nowMs - LOOK_BACK_MS) : [];
 }
 
 function duration(period) {  // PT10M, PT1H, PT30S
@@ -256,42 +358,61 @@ function duration(period) {  // PT10M, PT1H, PT30S
 // 2 minutes, so GIBS's cache answers most.
 export function domainsUrl(layer, nowMs) {
   const end = Math.floor(nowMs / ASK_MS) * ASK_MS;
-  return `${GIBS}/1.0.0/${layer}/default/${MATRIX}/all/${timeParameter(end - LOOK_BACK_MS)}--${timeParameter(end)}.xml`;
+  const from = timeParameter(end - LOOK_BACK_MS);
+  return `${GIBS_URL}/1.0.0/${layer}/default/${MATRIX}/all/${from}--${timeParameter(end)}.xml`;
 }
 
 export function tilesUrl(layer, time) {
-  return `${GIBS}/${layer}/default/${timeParameter(time)}/${MATRIX}/{z}/{y}/{x}.png`;
+  return `${GIBS_URL}/${layer}/default/${timeParameter(time)}/${MATRIX}/{z}/{y}/{x}.png`;
 }
 
-// The times to show (ms, oldest first) from each satellite's times: only those both have, so the two halves always
-// match. Loop: the past hour of them, back from the newest. Now: the newest. Off: nothing.
+// What it asks EUMETSAT which pictures a layer (workspace:name) has: that layer's GetCapabilities, which EUMETSAT's
+// cache keeps for 2 minutes.
+export function capabilitiesUrl(layer) {
+  return `${EUMETSAT_URL}/${layer.replace(":", "/")}/wms?service=WMS&version=1.3.0&request=GetCapabilities`;
+}
+
+// A satellite's picture (ms) for a frame at time (ms), from its times (ms, oldest first) and how often it takes one
+// (step, ms): its newest at or before then, if newer than a step before; else none (undefined).
+export function pictureAt(times, step, time) {
+  const newest = times.findLast((t) => t <= time);
+  return time - newest < step ? newest : undefined;
+}
+
+// The times to show (ms, oldest first) from each satellite's times and step ({ times, step }): every 10 minutes on
+// the clock, those every satellite with any times has a picture for, so the parts always match. One with none is out:
+// the others still draw. One that takes a picture every 15 minutes shows each in one or two frames. Loop: the past
+// hour of them, back from the newest. Now: the newest. Off: nothing.
 export function frameTimes(mode, ...satellites) {
-  if (mode === "off" || !satellites.length) return [];
-  const [first, ...others] = satellites;
-  const both = first.filter((t) => others.every((s) => s.includes(t)));
-  if (!both.length) return [];
-  const newest = both.at(-1);
-  return mode === "now" ? [newest] : both.filter((t) => t >= newest - LOOP_MS);
+  const having = satellites.filter((s) => s.times.length);
+  if (mode === "off" || !having.length) return [];
+  const clock = new Set(having.flatMap((s) => s.times.map((t) => Math.floor(t / STEP_MS) * STEP_MS)));
+  const all = [...clock].sort((a, b) => a - b)
+    .filter((t) => having.every((s) => pictureAt(s.times, s.step, t) !== undefined));
+  if (!all.length) return [];
+  const newest = all.at(-1);
+  return mode === "now" ? [newest] : all.filter((t) => t >= newest - LOOP_MS);
 }
 
-// The times (ms) GIBS has listed for SETTLE_MS or more, keeping when each was first listed in seen (time -> ms). In
-// a first answer, only the newest counts as just listed.
-export function settled(times, seen, nowMs) {
+// The times (ms) listed for settle (ms) or more, keeping when each was first listed in seen (time -> ms). In a first
+// answer, only the newest counts as just listed.
+export function settled(times, seen, nowMs, settle = SETTLE_MS) {
   const first = seen.size === 0;
   for (const t of seen.keys()) if (!times.includes(t)) seen.delete(t);
   for (const t of times) if (!seen.has(t)) seen.set(t, first && t !== times.at(-1) ? -Infinity : nowMs);
-  return times.filter((t) => nowMs - seen.get(t) >= SETTLE_MS);
+  return times.filter((t) => nowMs - seen.get(t) >= settle);
 }
 
-// The times (ms) MIN_AGE_MS old or more at nowMs. GIBS's tiles go missing on and off till then.
-export function oldEnough(times, nowMs) {
-  return times.filter((t) => nowMs - t >= MIN_AGE_MS);
+// The times (ms) minAge (ms) old or more at nowMs. GIBS's tiles go missing on and off till they're 40 minutes old.
+export function oldEnough(times, nowMs, minAge = MIN_AGE_MS) {
+  return times.filter((t) => nowMs - t >= minAge);
 }
 
-// One tile drawn again as clouds only, the edge of the disc see-through (tile: its x, y, level and the satellite's
-// longitude). Cesium hands its tiles over already turned for the graphics card: an ImageBitmap, upside down (south
-// row first), else an image it turns itself, the right way up. The same kind goes back.
-async function redraw(image, tile) {
+// One tile drawn again as clouds only, read as temperatures by read, the edge of the disc see-through (tile: its x, y,
+// level and the satellite's longitude). Cesium hands its tiles over already turned for the graphics card: an
+// ImageBitmap, upside down (south row first), else an image it turns itself, the right way up. The same kind goes
+// back.
+async function redraw(image, tile, read) {
   const canvas = document.createElement("canvas");
   canvas.width = image.width;
   canvas.height = image.height;
@@ -301,24 +422,49 @@ async function redraw(image, tile) {
   if (bitmap) image.close();
   const pixels = g.getImageData(0, 0, canvas.width, canvas.height);
   hideDiscEdge(pixels.data, canvas.width, canvas.height, { ...tile, flipped: bitmap });
-  cloudsOnly(pixels.data, canvas.width, canvas.height);
+  cloudsOnly(pixels.data, canvas.width, canvas.height, read);
   g.putImageData(pixels, 0, 0);
   return bitmap ? createImageBitmap(canvas, { premultiplyAlpha: "none" }) : canvas;
 }
 
 export class SatelliteLayer extends LiveLayer {
   constructor({ mode = "loop" } = {}) {
-    super({ id: "satellite", name: "Satellite", source: "NASA GIBS", mode });
-    this.times = null;  // each satellite's picture times from GIBS (ms, oldest first); null until it has answered
-    this.seen = SATELLITES.map(() => new Map());  // when GIBS first listed each time
+    super({ id: "satellite", name: "Satellite", source: "NASA GIBS and EUMETSAT", mode });
+    this.times = null;  // each satellite's picture times (ms, oldest first); null until every source has answered
+    this.seen = SATELLITES.map(() => new Map());  // when each time was first listed
     this.asked = -Infinity;
-    this.noAnswer = null;  // the status line's line for a tile that got no answer, so it goes when GIBS answers
+    this.noAnswer = null;  // { source, line }: the status line's line for a tile that got no answer from source
     this.lightGround = () => false;  // set in index.html: whether the light map is under it
   }
 
-  // Of the times GIBS has listed for 5 minutes, those 40 minutes old at nowMs. Checked every 30 seconds (live.js),
-  // so a picture is taken as it turns 40 minutes old, between GIBS's answers too.
-  wanted(nowMs) { return this.times ? frameTimes(this.mode, ...this.times.map((t) => oldEnough(t, nowMs))) : []; }
+  // Each satellite's times listed long enough and old enough at nowMs ({ times, step }, for frameTimes).
+  usable(nowMs) {
+    return SATELLITES.map((s, i) => ({ times: oldEnough(this.times[i], nowMs, sourceOf(s).minAge), step: stepOf(s) }));
+  }
+
+  // The frames of the pictures listed long enough and old enough at nowMs: from GIBS, listed 5 minutes and 40 minutes
+  // old. Checked every 30 seconds (live.js), so a picture is taken as it turns 40 minutes old, between answers too.
+  wanted(nowMs) { return this.times ? frameTimes(this.mode, ...this.usable(nowMs)) : []; }
+
+  // The status line's line: why it can't be drawn, else the satellites left out while the others draw, and their
+  // sources.
+  get problem() {
+    if (this.why || !this.times) return this.why;
+    const usable = this.usable(Date.now()), out = SATELLITES.filter((s, i) => !usable[i].times.length);
+    if (!out.length || out.length === SATELLITES.length) return null;
+    const sources = [...new Set(out.map((s) => sourceOf(s).name))];
+    return `Satellite: ${out.map((s) => s.name).join(" and ")} left blank: no picture of the past 3 hours from ` +
+      `${sources.join(" and ")} to show.`;
+  }
+  set problem(line) { this.why = line; }
+
+  // A frame made of other satellites than have a picture for its time now: one was out and is back, or went out.
+  // It's made again (live.js).
+  stale(frame) {
+    const usable = this.usable(Date.now()), made = frame.layers.map((l) => satelliteOf.get(l));
+    return SATELLITES.some((s, i) =>
+      (pictureAt(usable[i].times, usable[i].step, frame.time) !== undefined) !== made.includes(s));
+  }
 
   alpha() { return fade(this.globe.viewer.camera.positionCartographic.height); }
 
@@ -328,7 +474,7 @@ export class SatelliteLayer extends LiveLayer {
     for (const f of this.frames) for (const l of f.layers) l.brightness = brightness;
   }
 
-  // Asks GIBS again when it's shown and the last answer is 2 minutes old.
+  // Asks again which pictures there are when it's shown and the last answer is 2 minutes old.
   _sync() {
     if (this.globe && this.visible && Date.now() - this.asked >= ASK_MS) this._ask();
     super._sync();
@@ -338,12 +484,13 @@ export class SatelliteLayer extends LiveLayer {
   whole(frame) { return !frame.holes; }
 
   // Every 30 seconds, while it's shown: a picture with holes is asked for again, its picture layers dropped and new
-  // ones added, see-through till it's ready. Not sooner, so a tile GIBS is missing isn't asked for over and over.
+  // ones added, see-through till it's ready. Not sooner, so a tile a source is missing isn't asked for over and over.
+  // Not a stale one: it's made again anew (live.js).
   _check() {
     if (this.globe && this.visible) {
       const layers = this.globe.viewer.imageryLayers;
       for (const f of this.frames) {
-        if (!f.holes) continue;
+        if (!f.holes || this.stale(f)) continue;
         for (const l of f.layers) layers.remove(l, true);
         f.layers = this.pictures(f.time);
         f.holes = false;
@@ -363,63 +510,77 @@ export class SatelliteLayer extends LiveLayer {
     if (frame) [frame.holes, frame.ready] = [true, false];
   }
 
-  // A tile got no answer from GIBS: the status line asks whether this computer is online, till GIBS answers again.
-  _failed() {
-    super._failed();
-    this.noAnswer = this.problem;
+  // A tile got no answer from its source: the status line asks whether this computer is online, till that source
+  // answers again.
+  _failed(source = GIBS) {
+    this.status = `${this.name}: some tiles failed`;
+    this.problem = `${this.name}: some of it didn't load from ${source.name}. Is this computer online?`;
+    this.noAnswer = { source, line: this.problem };
   }
 
-  // GIBS answered (a tile, or which pictures it has): that line goes. Not the others (GIBS didn't answer which
-  // pictures it has, or has none from the past 3 hours).
-  _answered() {
-    if (this.problem === this.noAnswer) this.problem = null;
+  // The source answered (a tile, or which pictures it has): its line goes. Not the others (a source didn't answer
+  // which pictures it has, or has none from the past 3 hours), nor another source's.
+  _answered(source) {
+    if (this.noAnswer?.source === source && this.problem === this.noAnswer.line) this.problem = null;
   }
 
+  // Asks each satellite's source which pictures it has. Taken only once every one has answered.
   async _ask() {
     this.asked = Date.now();
-    try {
-      const answers = await Promise.all(SATELLITES.map(async (s) => {
-        const r = await fetch(domainsUrl(s.layer, this.asked));
-        if (!r.ok) throw new Error(`${s.name}: ${r.status}`);
-        return domainTimes(await r.text());
-      }));
-      this.times = answers.map((times, i) => settled(times, this.seen[i], Date.now()));
-      this._answered();
-      if (!frameTimes("now", ...this.times).length) {
-        this.status = "Satellite: nothing new";
-        this.problem = "Satellite: NASA GIBS has no pictures from the past 3 hours.";
+    const answers = await Promise.all(SATELLITES.map(async (s) => {
+      try {
+        const r = await fetch(sourceOf(s).url(s, this.asked));
+        if (!r.ok) throw new Error(String(r.status));
+        return sourceOf(s).times(await r.text(), this.asked);
+      } catch (e) {
+        console.warn(`Satellite: ${s.name}:`, e.message);
+        return null;
       }
-    } catch (e) {
-      console.warn("Satellite:", e.message);
-      this.status = "Satellite: no answer from NASA GIBS";
-      this.problem = "Satellite: NASA GIBS didn't answer. Is this computer online?";
+    }));
+    const silent = SATELLITES.find((s, i) => !answers[i]);
+    if (silent) {
+      this.status = `Satellite: no answer from ${sourceOf(silent).name}`;
+      this.problem = `Satellite: ${sourceOf(silent).name} didn't answer. Is this computer online?`;
+    } else {
+      this.times = answers.map((times, i) => settled(times, this.seen[i], Date.now(), sourceOf(SATELLITES[i]).settle));
+      for (const s of SATELLITES) this._answered(sourceOf(s));
+      if (!frameTimes("now", ...SATELLITES.map((s, i) => ({ times: this.times[i], step: stepOf(s) }))).length) {
+        const none = SATELLITES.find((s, i) => !this.times[i].length) ?? SATELLITES[0];
+        this.status = "Satellite: nothing new";
+        this.problem = `Satellite: ${sourceOf(none).name} has no pictures from the past 3 hours.`;
+      }
     }
     this._sync();
   }
 
-  // One picture from each satellite, for the time asked (ms).
+  // One picture from each satellite that has one for the frame at time (ms): its newest at or before it. None from
+  // one that's out: its source hasn't got the tiles. Before any answer, each satellite's at time.
   pictures(time) {
-    return SATELLITES.map((s) => {
-      const provider = new Cesium.UrlTemplateImageryProvider({
-        url: tilesUrl(s.layer, time),
+    const usable = this.times && this.usable(Date.now());
+    return SATELLITES.flatMap((s, i) => {
+      const at = usable ? pictureAt(usable[i].times, usable[i].step, time) : time;
+      if (at === undefined) return [];
+      const source = sourceOf(s);
+      const provider = source.provider(s, at, {
         tilingScheme: new Cesium.WebMercatorTilingScheme(),
         maximumLevel: MAXIMUM_LEVEL,
-        credit: new Cesium.Credit(CREDIT),
+        credit: new Cesium.Credit(source.credit(at)),
       });
-      const load = provider.requestImage.bind(provider);
+      const load = provider.requestImage.bind(provider), read = reading(s);
       provider.requestImage = (x, y, level, request) => load(x, y, level, request)?.then((image) => {
-        this._answered();
-        return redraw(image, { x, y, level, longitude: s.longitude });
+        this._answered(source);
+        return redraw(image, { x, y, level, longitude: s.longitude }, read);
       });
       const layer = new Cesium.ImageryLayer(provider, { rectangle: Cesium.Rectangle.fromDegrees(...s.rectangle) });
-      // Cesium's TileProviderError: its error is the request's, with the status code when GIBS answered (404: a tile
-      // it hasn't got), none when no answer came.
+      satelliteOf.set(layer, s);
+      // Cesium's TileProviderError: its error is the request's, with the status code when the source answered (404:
+      // a tile it hasn't got), none when no answer came.
       provider.errorEvent.addEventListener((e) => {
-        if (e?.error?.statusCode) this._answered();
-        else this._failed();
+        if (e?.error?.statusCode) this._answered(source);
+        else this._failed(source);
         this._hole(layer);
       });
-      return layer;
+      return [layer];
     });
   }
 }

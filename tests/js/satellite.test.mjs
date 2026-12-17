@@ -1,7 +1,8 @@
-// The satellite's rules (web/satellite.js): which picture times it takes from GIBS's answers (Loop, Now, Off), how it
-// asks, what it does with a picture with a tile that didn't load, when the status line asks whether this computer is
-// online, how GIBS's colours read back as temperatures, the edge of each satellite's disc, how those are drawn, and
-// the fade near the ground.
+// The satellite's rules (web/satellite.js): which picture times it takes from GIBS's and EUMETSAT's answers (Loop,
+// Now, Off), pictures every 10 and 15 minutes together, how it asks, what it does with a picture with a tile that
+// didn't load, and with a satellite that has no pictures, what the status line says, how GIBS's colours and
+// EUMETSAT's greys read back as temperatures, the edge of each satellite's disc, how those are drawn, and the fade near
+// the ground.
 // Run: node --test tests/js/
 // satellite.js imports Cesium, which the page loads from its import map; here "cesium" is a stand-in with only what
 // the satellite's picture layers need: a test raises a provider's errorEvent, as Cesium does for a tile that didn't
@@ -20,9 +21,13 @@ export class UrlTemplateImageryProvider {
   constructor({ url }) { this.url = url; this.errorEvent = new Event(); }
   requestImage() { return Promise.resolve({ width: 1, height: 1 }); }
 }
+export class WebMapServiceImageryProvider {
+  constructor(options) { this.options = options; this.errorEvent = new Event(); }
+  requestImage() { return Promise.resolve({ width: 1, height: 1 }); }
+}
 export class ImageryLayer { constructor(provider) { this.imageryProvider = provider; } }
 export class WebMercatorTilingScheme {}
-export class Credit {}
+export class Credit { constructor(html) { this.html = html; } }
 export const Rectangle = { fromDegrees: () => ({}) };
 export const JulianDate = { toDate: (date) => date };
 `;
@@ -31,7 +36,7 @@ registerHooks({
     ? { url: "data:text/javascript," + encodeURIComponent(CESIUM), shortCircuit: true }
     : next(specifier, context),
 });
-const { Event, UrlTemplateImageryProvider } = await import("cesium");
+const { Event, UrlTemplateImageryProvider, WebMapServiceImageryProvider } = await import("cesium");
 // The page's canvas, as far as redrawing a tile uses it.
 globalThis.document = {
   createElement: () => ({
@@ -43,7 +48,8 @@ globalThis.document = {
   }),
 };
 const { domainTimes, frameTimes, domainsUrl, tilesUrl, temperatures, cloudColor, cloudsOnly, fade, settled, PALETTE,
-  CLEAR, ASK_MS, SETTLE_MS, FADE, SATELLITES, MIN_AGE_MS, oldEnough, SatelliteLayer, EDGE, hideDiscEdge } =
+  CLEAR, ASK_MS, SETTLE_MS, FADE, SATELLITES, MIN_AGE_MS, oldEnough, SatelliteLayer, EDGE, hideDiscEdge, STEP_MS,
+  pictureAt, layerTimes, capabilitiesUrl, greyScale, greyTemperatures, EUMETSAT, GIBS } =
   await import("../../web/satellite.js");
 const { timeParameter } = await import("../../web/live.js");
 
@@ -54,6 +60,17 @@ const answer = (domain) => "<Domains xmlns:ows='http://www.opengis.net/ows/1.1'>
   "crs='urn:ogc:def:crs:EPSG::3857' minx='-20037508.342789' maxy='20037508.342789' maxx='20037508.342789' " +
   "miny='-20037508.342789'/></SpaceDomain><DimensionDomain><ows:Identifier>time</ows:Identifier>" +
   `<Domain>${domain}</Domain><Size>2</Size></DimensionDomain></Domains>`;
+// EUMETSAT's GetCapabilities answer for one layer, its time dimension a period from its first picture to its newest.
+const capabilities = (period) => "<WMS_Capabilities version='1.3.0'><Capability><Layer><Layer queryable='1'>" +
+  "<Name>ir105_hrfi</Name><Dimension name=\"time\" default=\"2026-12-17T13:10:00Z\" units=\"ISO8601\" " +
+  `nearestValue=\"1\">${period}</Dimension></Layer></Layer></Capability></WMS_Capabilities>`;
+// fetch, answering each source as it answers: GIBS from domain, EUMETSAT from period (the same times by default).
+const answers = (domain, period = domain) => async (url) => ({
+  ok: true,
+  text: async () => url.startsWith("https://view.eumetsat.int/") ? capabilities(period) : answer(domain),
+});
+// Satellites' times for frameTimes, a picture every 10 minutes unless step (minutes) says otherwise.
+const every = (step, ...lists) => lists.map((times) => ({ times, step: step * 60e3 }));
 const east = domainTimes(answer("2026-12-16T19:00:00Z/2026-12-16T19:10:00Z/PT10M,2026-12-16T19:40:00Z/2026-12-16T21:20:00Z/PT10M"));
 const west = domainTimes(answer("2026-12-16T18:50:00Z/2026-12-16T19:10:00Z/PT10M,2026-12-16T19:40:00Z/2026-12-16T19:40:00Z/PT10M," +
   "2026-12-16T20:00:00Z/2026-12-16T21:10:00Z/PT10M"));
@@ -71,17 +88,47 @@ test("reads the picture times out of GIBS's answer, periods and single times", (
 
 test("Loop: the past hour of the pictures both satellites have, back from the newest of them", () => {
   // GOES-West is a picture behind: the newest both have is 21:10.
-  assert.deepEqual(hhmm(frameTimes("loop", east, west)), ["20:10", "20:20", "20:30", "20:40", "20:50", "21:00", "21:10"]);
+  assert.deepEqual(hhmm(frameTimes("loop", ...every(10, east, west))),
+    ["20:10", "20:20", "20:30", "20:40", "20:50", "21:00", "21:10"]);
   // A time one of them misses is left out of the loop (it holds the picture before).
   const gap = west.filter((t) => t !== at("2026-12-16T20:30:00Z"));
-  assert.deepEqual(hhmm(frameTimes("loop", east, gap)), ["20:10", "20:20", "20:40", "20:50", "21:00", "21:10"]);
+  assert.deepEqual(hhmm(frameTimes("loop", ...every(10, east, gap))), ["20:10", "20:20", "20:40", "20:50", "21:00", "21:10"]);
 });
 
 test("Now: the newest both have; Off, or nothing in common: nothing", () => {
-  assert.deepEqual(hhmm(frameTimes("now", east, west)), ["21:10"]);
-  assert.deepEqual(frameTimes("off", east, west), []);
-  assert.deepEqual(frameTimes("now", east, []), []);
+  assert.deepEqual(hhmm(frameTimes("now", ...every(10, east, west))), ["21:10"]);
+  assert.deepEqual(frameTimes("off", ...every(10, east, west)), []);
+  assert.deepEqual(frameTimes("now", ...every(10, east, [at("2026-12-16T19:20:00Z")])), []);
   assert.deepEqual(frameTimes("loop"), []);
+});
+
+test("a satellite with no picture is out: the frames are the others'; one only behind holds them back", () => {
+  assert.deepEqual(hhmm(frameTimes("loop", ...every(10, east, []))),
+    ["20:20", "20:30", "20:40", "20:50", "21:00", "21:10", "21:20"]);
+  assert.deepEqual(hhmm(frameTimes("now", ...every(10, [], west))), ["21:10"]);
+  assert.deepEqual(hhmm(frameTimes("now", ...every(10, [], west), ...every(15, []))), ["21:10"]);
+  assert.deepEqual(frameTimes("now", ...every(10, [], [])), []);
+  assert.deepEqual(frameTimes("off", ...every(10, east, [])), []);
+  // GOES-West's newest is 19:40: one picture is enough to hold every frame back to it.
+  assert.deepEqual(hhmm(frameTimes("now", ...every(10, east, [at("2026-12-16T19:40:00Z")]))), ["19:40"]);
+});
+
+test("pictures every 15 minutes with ones every 10: a frame every 10 minutes, each with the newest at or before it", () => {
+  const tens = domainTimes(answer("2026-12-17T12:00:00Z/2026-12-17T13:10:00Z/PT10M"));
+  const fifteens = domainTimes(answer("2026-12-17T12:00:00Z/2026-12-17T13:00:00Z/PT15M"));
+  const frames = frameTimes("loop", ...every(10, tens), ...every(15, fifteens));
+  assert.deepEqual(hhmm(frames), ["12:10", "12:20", "12:30", "12:40", "12:50", "13:00", "13:10"]);
+  assert.deepEqual(hhmm(frames.map((t) => pictureAt(fifteens, 15 * 60e3, t))),
+    ["12:00", "12:15", "12:30", "12:30", "12:45", "13:00", "13:00"]);
+  assert.deepEqual(hhmm(frameTimes("now", ...every(10, tens), ...every(15, fifteens))), ["13:10"]);
+  // A picture is never a step old or older: with the 15-minute one behind (12:45), Now is 12:50.
+  const behind = fifteens.filter((t) => t <= at("2026-12-17T12:45:00Z"));
+  assert.deepEqual(hhmm(frameTimes("now", ...every(10, tens), ...every(15, behind))), ["12:50"]);
+  // One it misses (12:30) leaves out the frames that would show it.
+  const gap = fifteens.filter((t) => t !== at("2026-12-17T12:30:00Z"));
+  assert.deepEqual(hhmm(frameTimes("loop", ...every(10, tens), ...every(15, gap))), ["12:10", "12:20", "12:50", "13:00", "13:10"]);
+  assert.equal(pictureAt(fifteens, 15 * 60e3, at("2026-12-17T11:59:00Z")), undefined);
+  assert.equal(STEP_MS, 10 * 60e3);
 });
 
 test("a new picture waits 5 minutes after GIBS first lists it, till all its tiles are there", () => {
@@ -118,7 +165,7 @@ test("a picture 40 minutes old still waits till GIBS has listed it for 5 minutes
 test("from a fresh page's first answer on, only pictures 40 minutes old, taken as they turn 40", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: at("2026-12-16T21:47:00Z") });
   let domain = "2026-12-16T19:40:00Z/2026-12-16T21:20:00Z/PT10M";  // both satellites: the newest 27 minutes old
-  t.mock.method(globalThis, "fetch", async () => ({ ok: true, text: async () => answer(domain) }));
+  t.mock.method(globalThis, "fetch", async (url) => answers(domain)(url));
   const layer = new SatelliteLayer({ mode: "now" });
   await layer._ask();
   // The first answer takes all but its newest as listed long ago, 21:10 too, but it's 37 minutes old.
@@ -155,12 +202,11 @@ function standInGlobe() {
   return { viewer, list, done: () => scene.globe.tileLoadProgressEvent.raiseEvent(0), draw: () => scene.preRender.raiseEvent() };
 }
 
-// A satellite layer on a stand-in globe at nowIso, after GIBS's first answer: both satellites every 10 minutes from
+// A satellite layer on a stand-in globe at nowIso, after the first answers: every satellite every 10 minutes from
 // 19:40 to newestIso.
 async function onGlobe(t, mode, nowIso, newestIso) {
   t.mock.timers.enable({ apis: ["Date", "setInterval"], now: at(nowIso) });
-  const domain = `2026-12-16T19:40:00Z/${newestIso}/PT10M`;
-  t.mock.method(globalThis, "fetch", async () => ({ ok: true, text: async () => answer(domain) }));
+  t.mock.method(globalThis, "fetch", answers(`2026-12-16T19:40:00Z/${newestIso}/PT10M`));
   const layer = new SatelliteLayer({ mode }), globe = standInGlobe();
   await layer._ask();
   await layer.attach(globe);
@@ -173,6 +219,21 @@ const failTile = (layer) => layer.imageryProvider.errorEvent.raiseEvent({ error:
 const noAnswer = (layer) => layer.imageryProvider.errorEvent.raiseEvent({ error: { statusCode: undefined } });
 const loadTile = (layer) => layer.imageryProvider.requestImage(0, 0, 0);  // a tile that loads
 const ONLINE = "Satellite: some of it didn't load from NASA GIBS. Is this computer online?";
+// fetch, answering each satellite as its source answers, from its times by its name (GIBS's domain, EUMETSAT's
+// period), which a test can change for the next answer.
+const each = (times) => async (url) => {
+  const s = SATELLITES.find((s) => url.includes(s.layer.replace(":", "/")));
+  return { ok: true, text: async () => (s.source === EUMETSAT ? capabilities : answer)(times[s.name]) };
+};
+// A satellite layer on a stand-in globe at nowIso, after the first answers, each satellite's from times.
+async function onGlobeEach(t, mode, nowIso, times) {
+  t.mock.timers.enable({ apis: ["Date", "setInterval"], now: at(nowIso) });
+  t.mock.method(globalThis, "fetch", each(times));
+  const layer = new SatelliteLayer({ mode }), globe = standInGlobe();
+  await layer._ask();
+  await layer.attach(globe);
+  return { layer, globe };
+}
 const timesOf = (frames) => hhmm(frames.map((f) => f.time));
 
 test("a picture with a tile that didn't load is never ready: Loop leaves it out, the one before standing in", async (t) => {
@@ -213,7 +274,7 @@ test("a picture with holes is asked for again at the next 30-second check, not s
   assert.equal(newest.layers, before);
   t.mock.timers.tick(1e3);  // the check, 30 seconds after the page opened
   assert.notEqual(newest.layers, before);
-  assert.equal(newest.layers.length, 2);
+  assert.equal(newest.layers.length, SATELLITES.length);
   assert.ok(before.every((l) => !globe.list.includes(l)), "its old picture layers are dropped");
   assert.ok(newest.layers.every((l) => globe.list.includes(l) && l.alpha === 0 && l.show), "new ones, see-through");
   assert.ok(!newest.ready && !newest.holes);
@@ -322,11 +383,99 @@ test("a tile loading doesn't take away the other satellite lines: GIBS didn't an
   await loadTile(picture);
   failTile(picture);
   assert.equal(layer.problem, "Satellite: NASA GIBS didn't answer. Is this computer online?");
-  fetch.mock.mockImplementation(async () => ({ ok: true, text: async () => answer("") }));
+  fetch.mock.mockImplementation(answers(""));
   await layer._ask();
   assert.equal(layer.problem, "Satellite: NASA GIBS has no pictures from the past 3 hours.");
   await loadTile(picture);
   assert.equal(layer.problem, "Satellite: NASA GIBS has no pictures from the past 3 hours.");
+});
+
+const ALL = "2026-12-16T19:40:00Z/2026-12-16T21:30:00Z/PT10M";  // a satellite with pictures every 10 minutes to 21:30
+const LOOP = ["20:20", "20:30", "20:40", "20:50", "21:00", "21:10", "21:20"];  // GIBS's loop at 22:00
+const names = (layers) => layers.map((l) => SATELLITES.find((s) => (l.imageryProvider.url ?? l.imageryProvider.options.layers)
+  .includes(s.layer)).name);
+
+test("a satellite with no picture from the past 3 hours is out: the others draw, and get no layer for it", async (t) => {
+  // As on 2026-12-17: GIBS has no GOES pictures, EUMETSAT's Meteosat-12 is current.
+  const { layer, globe } = await onGlobeEach(t, "loop", "2026-12-16T22:00:00Z",
+    { "GOES-East": "", "GOES-West": "", "Meteosat-12": ALL });
+  assert.deepEqual(timesOf(layer.frames), ["20:30", "20:40", "20:50", "21:00", "21:10", "21:20", "21:30"]);
+  // Meteosat-12's picture alone: no tiles asked of GIBS, which hasn't got them, so each is whole once its own load.
+  for (const f of layer.frames) {
+    assert.deepEqual(names(f.layers), ["Meteosat-12"]);
+    assert.equal(f.layers[0].imageryProvider.options.parameters.time, timeParameter(f.time));
+  }
+  globe.done();
+  globe.draw();
+  assert.equal(layer.frames.filter((f) => f.ready).length, 7);
+  assert.ok(layer.current);
+  assert.equal(layer.problem,
+    "Satellite: GOES-East and GOES-West left blank: no picture of the past 3 hours from NASA GIBS to show.");
+});
+
+test("the status line names the satellites left blank and their sources, after a line about being online", async (t) => {
+  const times = { "GOES-East": ALL, "GOES-West": "", "Meteosat-12": "" };
+  const { layer } = await onGlobeEach(t, "now", "2026-12-16T22:00:00Z", times);
+  const out = "Satellite: GOES-West and Meteosat-12 left blank: no picture of the past 3 hours from NASA GIBS and " +
+    "EUMETSAT to show.";
+  assert.equal(layer.problem, out);
+  const [picture] = layer.frames[0].layers;
+  noAnswer(picture);
+  assert.equal(layer.problem, ONLINE);
+  failTile(picture);  // GIBS answers again
+  assert.equal(layer.problem, out);
+  // Every satellite with pictures: no line. None with any: the source of the first has none.
+  Object.assign(times, { "GOES-West": ALL, "Meteosat-12": ALL });
+  await layer._ask();
+  assert.equal(layer.problem, null);
+  Object.assign(times, { "GOES-East": "", "GOES-West": "", "Meteosat-12": "" });
+  await layer._ask();
+  assert.equal(layer.problem, "Satellite: NASA GIBS has no pictures from the past 3 hours.");
+});
+
+test("Now: a satellite back, the frame is made again with it, the one without it shown till the new one is ready", async (t) => {
+  const times = { "GOES-East": "", "GOES-West": ALL, "Meteosat-12": ALL };
+  const { layer, globe } = await onGlobeEach(t, "now", "2026-12-16T22:00:00Z", times);
+  globe.done();
+  globe.draw();
+  const before = layer.current;
+  assert.deepEqual(timesOf([before]), ["21:20"]);
+  assert.deepEqual(names(before.layers), ["GOES-West", "Meteosat-12"]);
+  // GIBS lists GOES-East's pictures again, its gap filled in.
+  times["GOES-East"] = ALL;
+  await layer._ask();
+  globe.draw();
+  assert.deepEqual(timesOf(layer.frames), ["21:20", "21:20"]);
+  const after = layer.frames.find((f) => f !== before);
+  assert.deepEqual(names(after.layers), ["GOES-East", "GOES-West", "Meteosat-12"]);
+  assert.ok(after.layers.every((l) => globe.list.includes(l) && l.alpha === 0));
+  assert.equal(layer.current, before);
+  globe.done();  // the new one loads
+  globe.draw();
+  assert.equal(layer.current, after);
+  assert.deepEqual(layer.frames, [after]);
+  assert.ok(before.layers.every((l) => !globe.list.includes(l)));
+});
+
+test("Loop: a satellite back, every frame is made again with it, each one without it playing till then", async (t) => {
+  const times = { "GOES-East": ALL, "GOES-West": "", "Meteosat-12": ALL };
+  const { layer, globe } = await onGlobeEach(t, "loop", "2026-12-16T22:00:00Z", times);
+  globe.done();
+  const before = [...layer.frames];
+  assert.deepEqual(timesOf(before), LOOP);
+  times["GOES-West"] = ALL;
+  await layer._ask();
+  assert.equal(layer.frames.length, 2 * LOOP.length);
+  assert.deepEqual(layer.frames.filter((f) => f.ready), before);  // the loop plays on with these
+  // One of them with a tile that didn't load: dropped at the check, not asked for again, its new one still loading.
+  failTile(before[0].layers[0]);
+  t.mock.timers.tick(30e3);
+  assert.ok(!layer.frames.includes(before[0]));
+  assert.deepEqual(layer.frames.filter((f) => f.ready), before.slice(1));
+  globe.done();
+  assert.deepEqual(timesOf(layer.frames), LOOP);
+  assert.ok(layer.frames.every((f) => f.ready && f.layers.length === 3));
+  assert.ok(before.every((f) => f.layers.every((l) => !globe.list.includes(l))));
 });
 
 test("asks GIBS for the 3 hours before now, the same for every viewer in the same 2 minutes", () => {
@@ -339,11 +488,56 @@ test("asks GIBS for the 3 hours before now, the same for every viewer in the sam
     "best/GOES-West_ABI_Band13_Clean_Infrared/default/2026-12-16T21:10:00Z/GoogleMapsCompatible_Level6/{z}/{y}/{x}.png");
 });
 
-test("each satellite draws its own side of 106.2° W", () => {
-  const [e, w] = SATELLITES.map((s) => s.rectangle);
+test("asks EUMETSAT for one layer's capabilities, and takes the past 3 hours of a period years long", () => {
+  assert.equal(capabilitiesUrl("msg_iodc:ir108"),
+    "https://view.eumetsat.int/geoserver/msg_iodc/ir108/wms?service=WMS&version=1.3.0&request=GetCapabilities");
+  const now = at("2026-12-17T13:33:00Z");
+  const tens = layerTimes(capabilities("2024-09-23T00:00:00.000Z/2026-12-17T13:10:00.000Z/PT10M"), now);
+  assert.deepEqual(hhmm([tens[0], tens.at(-1)]), ["10:40", "13:10"]);
+  assert.equal(tens.length, 16);
+  const fifteens = layerTimes(capabilities("2020-08-01T00:00:00.000Z/2026-12-17T13:00:00.000Z/PT15M"), now);
+  assert.deepEqual(hhmm(fifteens.slice(0, 2)), ["10:45", "11:00"]);
+  assert.deepEqual(layerTimes(capabilities("2020-08-01T00:00:00.000Z/2026-12-17T10:00:00.000Z/PT15M"), now), []);
+  assert.deepEqual(layerTimes("<ServiceExceptionReport/>", now), []);
+});
+
+test("each satellite draws its own side, halfway to the next: 106.2° W, 37.6° W, 22.75° E", () => {
+  const [east, west, meteosat] = SATELLITES;
+  const [e, w, m] = [east, west, meteosat].map((s) => s.rectangle);
   assert.equal(e[0], w[2]);
   assert.ok(e[0] < -75.2 && e[0] > -137.2);  // between GOES-East's 75.2° W and GOES-West's 137.2° W
   assert.ok(w[0] <= -155.5);  // Hawaii
+  assert.equal(e[2], m[0]);
+  assert.equal(m[0], (east.longitude + meteosat.longitude) / 2);  // 37.6° W
+  assert.equal(m[2], (meteosat.longitude + 45.5) / 2);  // 22.75° E: halfway to Meteosat over the Indian Ocean
+});
+
+test("Meteosat-12 from EUMETSAT: MTG's 10.5 µm pictures, every 10 minutes, under 0°", () => {
+  const meteosat = SATELLITES.find((s) => s.name === "Meteosat-12");
+  assert.equal(meteosat.source, EUMETSAT);
+  assert.equal(meteosat.layer, "mtg_fd:ir105_hrfi");
+  assert.equal(meteosat.longitude, 0);
+  assert.equal(meteosat.step, undefined);  // every 10 minutes, as the GOES
+});
+
+test("Meteosat-12's greys read as GOES-East's temperatures where both see the Atlantic", () => {
+  const { greys } = SATELLITES.find((s) => s.name === "Meteosat-12");
+  // Lighter is colder, all the way.
+  for (let v = 1; v < 256; v++) assert.ok(greys[v] <= greys[v - 1], `grey ${v}`);
+  // GOES-East's medians for some of its greys (45° to 30° W, five times, even patches only).
+  for (const [v, t] of [[5, 29.1], [19, 22.1], [57, 6.2], [89, -8.4], [125, -23.4], [150, -34.6], [182, -48.6],
+    [206, -58.6], [226, -63.6], [250, -74.9]]) {
+    assert.ok(Math.abs(greys[v] - t) <= 1.5, `grey ${v}: ${greys[v]} for ${t}`);
+  }
+  // Its ends: that warm or cold, or more.
+  assert.equal(greys[1], 34);
+  assert.equal(greys[254], -77.5);
+  // Drawn: the warm sea (grey 19) see-through, a high cloud (grey 150) white, a storm top (grey 240) tinted.
+  const rgba = tile(3, 1, (x) => [[19, 19, 19], [150, 150, 150], [240, 240, 240]][x]);
+  cloudsOnly(rgba, 3, 1, (pixels, width, height) => greyTemperatures(pixels, width, height, greys));
+  assert.equal(rgba[3], 0);
+  assert.ok(Math.min(rgba[4], rgba[5], rgba[6]) > 240 && rgba[7] > 180);
+  assert.ok(rgba[10] > rgba[8] && rgba[11] > 220);
 });
 
 // A tile: fn(x, y) gives each pixel's [r, g, b] (or [r, g, b, a]).
@@ -453,8 +647,9 @@ test("the edge of each disc is see-through: farther than 78.5° from the point u
   // GIBS's white and light greys start 79.25° from it at the nearest (measured).
   assert.equal(EDGE, 78.5);
   // GOES-East's east edge near Gao (6/28/32), its north edge under it (6/8/18), the Sahara and Arabia at level 3,
-  // and the whole map at level 0, for both.
-  for (const [s, x, y, level] of [[0, 32, 28, 6], [0, 18, 8, 6], [0, 4, 3, 3], [0, 0, 0, 0], [1, 0, 0, 0]]) {
+  // and the whole map at level 0, for each; Meteosat-12's north edge under it (6/8/32).
+  for (const [s, x, y, level] of [[0, 32, 28, 6], [0, 18, 8, 6], [0, 4, 3, 3], [0, 0, 0, 0], [1, 0, 0, 0], [2, 0, 0, 0],
+    [2, 32, 8, 6]]) {
     const { longitude } = SATELLITES[s], rgba = tile(256, 256, () => [102, 102, 102]);
     hideDiscEdge(rgba, 256, 256, { x, y, level, longitude });
     let hidden = 0, kept = 0;
@@ -544,6 +739,22 @@ test("a tile is drawn as clouds only", () => {
   assert.equal(rgba[15], 0);       // no picture
 });
 
+test("EUMETSAT's greys read as temperatures by each satellite's own scale, straight lines between its knots", () => {
+  const greys = greyScale([[1, 34], [3, 29.5], [25, 20], [254, -77.5]]);
+  assert.equal(greys[0], 34);  // past the ends: the end
+  assert.equal(greys[3], 29.5);
+  assert.ok(Math.abs(greys[14] - 24.75) < 1e-5);
+  assert.equal(greys[255], -77.5);
+  const temps = greyTemperatures(tile(3, 1, (x) => [[3, 3, 3], [25, 25, 25], [0, 0, 0, 0]][x]), 3, 1, greys);
+  assert.deepEqual([...temps.slice(0, 2)], [29.5, 20]);
+  assert.ok(Number.isNaN(temps[2]));  // off the disc
+  // Drawn as clouds only by them: 20 °C clear; grey 200 a cloud.
+  const rgba = tile(2, 1, (x) => [[25, 25, 25], [200, 200, 200]][x]);
+  cloudsOnly(rgba, 2, 1, (pixels, width, height) => greyTemperatures(pixels, width, height, greys));
+  assert.equal(rgba[3], 0);
+  assert.ok(Math.abs(rgba[7] - cloudColor(greys[200])[3]) <= 2 && rgba[7] > 150);
+});
+
 test("fades out from 150 km above the ground down to 15 km", () => {
   assert.deepEqual(FADE, [15e3, 150e3]);
   assert.equal(fade(12e6), 1);
@@ -552,4 +763,87 @@ test("fades out from 150 km above the ground down to 15 km", () => {
   assert.equal(fade(15e3), 0);
   assert.equal(fade(2500), 0);  // a town
   assert.equal(fade(0), 0);
+});
+
+// A satellite from EUMETSAT added for a test, like Meteosat over the Indian Ocean: a picture every 15 minutes, its
+// greys read by a scale of its own.
+function withIndianOcean(t) {
+  const s = { name: "Meteosat-9", source: EUMETSAT, layer: "msg_iodc:ir108", longitude: 45.5, step: 15 * 60e3,
+    rectangle: [22.75, -81.3, 93.1, 81.3], greys: greyScale([[0, 30], [255, -70]]) };
+  SATELLITES.push(s);
+  t.after(() => SATELLITES.splice(SATELLITES.indexOf(s), 1));
+  return s;
+}
+
+test("a satellite from EUMETSAT: its times from its capabilities, its tiles from its map server, read by its greys", async (t) => {
+  const indian = withIndianOcean(t);
+  t.mock.timers.enable({ apis: ["Date"], now: at("2026-12-17T14:00:00Z") });
+  const asked = [], tens = answers("2026-12-17T11:00:00Z/2026-12-17T13:40:00Z/PT10M");
+  const fifteens = answers("", "2020-08-01T00:00:00.000Z/2026-12-17T13:45:00.000Z/PT15M");
+  t.mock.method(globalThis, "fetch", async (url) => {
+    asked.push(url);
+    return (url.includes("/msg_iodc/") ? fifteens : tens)(url);
+  });
+  const layer = new SatelliteLayer({ mode: "loop" });
+  await layer._ask();
+  assert.ok(asked.includes(capabilitiesUrl("msg_iodc:ir108")));
+  // GIBS's newest 40 minutes old is 13:20; the 15-minute pictures, EUMETSAT's newest too, need no wait.
+  assert.equal(EUMETSAT.minAge, 0);
+  assert.deepEqual(hhmm(layer.wanted(Date.now())), ["12:20", "12:30", "12:40", "12:50", "13:00", "13:10", "13:20"]);
+  // The frame at 13:10: GIBS's 13:10, EUMETSAT's 13:00.
+  const pictures = layer.pictures(at("2026-12-17T13:10:00Z"));
+  assert.equal(pictures.length, SATELLITES.length);
+  assert.equal(pictures[0].imageryProvider.url, tilesUrl(SATELLITES[0].layer, at("2026-12-17T13:10:00Z")));
+  const wms = pictures.at(-1).imageryProvider;
+  assert.ok(wms instanceof WebMapServiceImageryProvider);
+  assert.equal(wms.options.url, "https://view.eumetsat.int/geoserver/wms");
+  assert.equal(wms.options.layers, "msg_iodc:ir108");
+  assert.deepEqual(wms.options.parameters,
+    { version: "1.3.0", format: "image/png", transparent: true, styles: "", time: "2026-12-17T13:00:00Z" });
+  assert.equal(wms.options.crs, "EPSG:3857");
+  assert.equal(wms.options.maximumLevel, 6);
+  assert.equal(wms.options.credit.html, "Satellite: Contains modified EUMETSAT Meteosat data 2026");
+  // A tile of grey 150: read by its own greys (-28.8 °C, a cloud), not as GIBS's grey (about -1 °C, nearly clear).
+  let drawn = null;
+  const canvas = { getContext: () => ({
+    drawImage() {},
+    getImageData: (x, y, width, height) => ({ data: tile(width, height, () => [150, 150, 150]) }),
+    putImageData: (pixels) => { drawn = pixels.data; },
+  }) };
+  t.mock.property(globalThis, "document", { createElement: () => canvas });
+  await wms.requestImage(41, 28, 6);  // 50.6° to 56.3° E, 16.6° to 21.9° N: Arabia
+  const expected = cloudColor(indian.greys[150])[3];
+  assert.ok(Math.abs(drawn[3] - expected) <= 2, `${drawn[3]} for ${expected}`);
+  const gibs = tile(1, 1, () => [150, 150, 150]);
+  cloudsOnly(gibs, 1, 1);
+  assert.ok(gibs[3] < expected - 50);
+});
+
+test("a source that didn't answer, or has no pictures, is named; another source answering doesn't take its line away", async (t) => {
+  withIndianOcean(t);
+  const { layer } = await onGlobe(t, "now", "2026-12-16T21:50:00Z", "2026-12-16T21:20:00Z");
+  const goes = layer.frames[0].layers[0], meteosat = layer.frames[0].layers.at(-1);
+  noAnswer(meteosat);
+  const online = "Satellite: some of it didn't load from EUMETSAT. Is this computer online?";
+  assert.equal(layer.problem, online);
+  await loadTile(goes);  // GIBS answering isn't EUMETSAT answering
+  failTile(goes);
+  assert.equal(layer.problem, online);
+  await loadTile(meteosat);
+  assert.equal(layer.problem, null);
+  t.mock.method(console, "warn", () => {});
+  const gibs = answers("2026-12-16T19:40:00Z/2026-12-16T21:20:00Z/PT10M");
+  globalThis.fetch.mock.mockImplementation(async (url) => {
+    if (url.startsWith("https://view.eumetsat.int/")) throw new TypeError("Failed to fetch");
+    return gibs(url);
+  });
+  await layer._ask();
+  assert.equal(layer.problem, "Satellite: EUMETSAT didn't answer. Is this computer online?");
+  globalThis.fetch.mock.mockImplementation(answers("2026-12-16T19:40:00Z/2026-12-16T21:20:00Z/PT10M",
+    "2020-08-01T00:00:00.000Z/2026-12-16T18:00:00.000Z/PT15M"));
+  await layer._ask();
+  // The GOES still draw.
+  assert.equal(layer.problem,
+    "Satellite: Meteosat-12 and Meteosat-9 left blank: no picture of the past 3 hours from EUMETSAT to show.");
+  assert.equal(GIBS.name, "NASA GIBS");
 });
