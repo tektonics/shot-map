@@ -1,9 +1,10 @@
 // The satellite's rules (web/satellite.js): which picture times it takes from GIBS's answers (Loop, Now, Off), how it
-// asks, what it does with a picture with a tile that didn't load, how GIBS's colours read back as temperatures, how
-// those are drawn, and the fade near the ground. Run: node --test tests/js/
+// asks, what it does with a picture with a tile that didn't load, when the status line asks whether this computer is
+// online, how GIBS's colours read back as temperatures, how those are drawn, and the fade near the ground.
+// Run: node --test tests/js/
 // satellite.js imports Cesium, which the page loads from its import map; here "cesium" is a stand-in with only what
 // the satellite's picture layers need: a test raises a provider's errorEvent, as Cesium does for a tile that didn't
-// load.
+// load, or has a provider hand over a tile, as it does for one that did.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
@@ -16,7 +17,7 @@ export class Event {
 }
 export class UrlTemplateImageryProvider {
   constructor({ url }) { this.url = url; this.errorEvent = new Event(); }
-  requestImage() {}
+  requestImage() { return Promise.resolve({ width: 1, height: 1 }); }
 }
 export class ImageryLayer { constructor(provider) { this.imageryProvider = provider; } }
 export class WebMercatorTilingScheme {}
@@ -30,6 +31,16 @@ registerHooks({
     : next(specifier, context),
 });
 const { Event } = await import("cesium");
+// The page's canvas, as far as redrawing a tile uses it.
+globalThis.document = {
+  createElement: () => ({
+    getContext: () => ({
+      drawImage() {},
+      getImageData: (x, y, width, height) => ({ data: new Uint8ClampedArray(width * height * 4) }),
+      putImageData() {},
+    }),
+  }),
+};
 const { domainTimes, frameTimes, domainsUrl, tilesUrl, temperatures, cloudColor, cloudsOnly, fade, settled, PALETTE,
   CLEAR, ASK_MS, SETTLE_MS, FADE, SATELLITES, MIN_AGE_MS, oldEnough, SatelliteLayer } =
   await import("../../web/satellite.js");
@@ -154,7 +165,13 @@ async function onGlobe(t, mode, nowIso, newestIso) {
   await layer.attach(globe);
   return { layer, globe };
 }
-const failTile = (layer) => layer.imageryProvider.errorEvent.raiseEvent();  // as Cesium does for a tile's 404
+// A tile GIBS answered for but hasn't got, as Cesium raises it: a TileProviderError, its error the request's, with
+// the status code.
+const failTile = (layer) => layer.imageryProvider.errorEvent.raiseEvent({ error: { statusCode: 404 } });
+// A tile that got no answer (offline, DNS, refused): no status code.
+const noAnswer = (layer) => layer.imageryProvider.errorEvent.raiseEvent({ error: { statusCode: undefined } });
+const loadTile = (layer) => layer.imageryProvider.requestImage(0, 0, 0);  // a tile that loads
+const ONLINE = "Satellite: some of it didn't load from NASA GIBS. Is this computer online?";
 const timesOf = (frames) => hhmm(frames.map((f) => f.time));
 
 test("a picture with a tile that didn't load is never ready: Loop leaves it out, the one before standing in", async (t) => {
@@ -253,6 +270,62 @@ test("hidden, a picture with holes isn't asked for again till it's shown", async
   assert.notEqual(frame.layers, before);
   globe.done();
   assert.ok(frame.ready);
+});
+
+test("a tile GIBS hasn't got (404) leaves a hole, but the status line doesn't ask whether this computer is online", async (t) => {
+  const { layer } = await onGlobe(t, "loop", "2026-12-16T22:00:00Z", "2026-12-16T21:30:00Z");
+  const newest = layer.frames.at(-1);
+  failTile(newest.layers[0]);
+  assert.ok(newest.holes);
+  assert.equal(layer.problem, null);
+  // Still missing when it's asked for again at the next check: still no line.
+  t.mock.timers.tick(30e3);
+  failTile(newest.layers[1]);
+  assert.ok(newest.holes);
+  assert.equal(layer.problem, null);
+});
+
+test("a tile that got no answer from GIBS asks whether this computer is online, till GIBS answers again", async (t) => {
+  const { layer, globe } = await onGlobe(t, "loop", "2026-12-16T22:00:00Z", "2026-12-16T21:30:00Z");
+  const newest = layer.frames.at(-1);
+  noAnswer(newest.layers[0]);
+  assert.ok(newest.holes);
+  assert.equal(layer.problem, ONLINE);
+  // Still offline when it's asked for again at the next check: the line stays.
+  t.mock.timers.tick(30e3);
+  noAnswer(newest.layers[1]);
+  assert.equal(layer.problem, ONLINE);
+  // Online again: at the next check its tiles load, and the line goes.
+  t.mock.timers.tick(30e3);
+  await loadTile(newest.layers[0]);
+  assert.equal(layer.problem, null);
+  globe.done();
+  assert.ok(newest.ready);
+  // A tile GIBS answers for but hasn't got (404) is an answer too.
+  noAnswer(newest.layers[0]);
+  failTile(newest.layers[1]);
+  assert.equal(layer.problem, null);
+  // So is GIBS's answer to which pictures it has.
+  noAnswer(newest.layers[0]);
+  await layer._ask();
+  assert.equal(layer.problem, null);
+});
+
+test("a tile loading doesn't take away the other satellite lines: GIBS didn't answer, or has no pictures", async (t) => {
+  const { layer } = await onGlobe(t, "now", "2026-12-16T21:50:00Z", "2026-12-16T21:20:00Z");
+  const [picture] = layer.frames[0].layers;
+  t.mock.method(console, "warn", () => {});
+  const fetch = t.mock.method(globalThis, "fetch", async () => { throw new TypeError("Failed to fetch"); });
+  await layer._ask();
+  assert.equal(layer.problem, "Satellite: NASA GIBS didn't answer. Is this computer online?");
+  await loadTile(picture);
+  failTile(picture);
+  assert.equal(layer.problem, "Satellite: NASA GIBS didn't answer. Is this computer online?");
+  fetch.mock.mockImplementation(async () => ({ ok: true, text: async () => answer("") }));
+  await layer._ask();
+  assert.equal(layer.problem, "Satellite: NASA GIBS has no pictures from the past 3 hours.");
+  await loadTile(picture);
+  assert.equal(layer.problem, "Satellite: NASA GIBS has no pictures from the past 3 hours.");
 });
 
 test("asks GIBS for the 3 hours before now, the same for every viewer in the same 2 minutes", () => {

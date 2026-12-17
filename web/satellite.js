@@ -15,6 +15,9 @@
 // - A picture with a tile that still didn't load isn't whole, so never ready: the one before stands in, and Loop
 //   leaves it out. At the next 30-second check it's asked for again (new picture layers, all its tiles anew), till
 //   it loads whole.
+// - A tile GIBS answered for but hasn't got (404) only leaves such a hole. The status line asks whether this computer
+//   is online only for a tile that got no answer at all (offline, DNS, refused), and the line goes once GIBS answers
+//   again (a tile, or which pictures it has).
 // - Fades out from 150 km above the ground down to 15 km: the pictures are about 2 km a pixel.
 // - Over the light map the clouds are drawn grey, else white clouds would hardly show on it.
 // Copyright 2026 Lono Collective. Licensed under Apache-2.0.
@@ -278,6 +281,7 @@ export class SatelliteLayer extends LiveLayer {
     this.times = null;  // each satellite's picture times from GIBS (ms, oldest first); null until it has answered
     this.seen = SATELLITES.map(() => new Map());  // when GIBS first listed each time
     this.asked = -Infinity;
+    this.noAnswer = null;  // the status line's line for a tile that got no answer, so it goes when GIBS answers
     this.lightGround = () => false;  // set in index.html: whether the light map is under it
   }
 
@@ -328,6 +332,18 @@ export class SatelliteLayer extends LiveLayer {
     if (frame) [frame.holes, frame.ready] = [true, false];
   }
 
+  // A tile got no answer from GIBS: the status line asks whether this computer is online, till GIBS answers again.
+  _failed() {
+    super._failed();
+    this.noAnswer = this.problem;
+  }
+
+  // GIBS answered (a tile, or which pictures it has): that line goes. Not the others (GIBS didn't answer which
+  // pictures it has, or has none from the past 3 hours).
+  _answered() {
+    if (this.problem === this.noAnswer) this.problem = null;
+  }
+
   async _ask() {
     this.asked = Date.now();
     try {
@@ -337,6 +353,7 @@ export class SatelliteLayer extends LiveLayer {
         return domainTimes(await r.text());
       }));
       this.times = answers.map((times, i) => settled(times, this.seen[i], Date.now()));
+      this._answered();
       if (!frameTimes("now", ...this.times).length) {
         this.status = "Satellite: nothing new";
         this.problem = "Satellite: NASA GIBS has no pictures from the past 3 hours.";
@@ -359,10 +376,16 @@ export class SatelliteLayer extends LiveLayer {
         credit: new Cesium.Credit(CREDIT),
       });
       const load = provider.requestImage.bind(provider);
-      provider.requestImage = (x, y, level, request) => load(x, y, level, request)?.then(redraw);
+      provider.requestImage = (x, y, level, request) => load(x, y, level, request)?.then((image) => {
+        this._answered();
+        return redraw(image);
+      });
       const layer = new Cesium.ImageryLayer(provider, { rectangle: Cesium.Rectangle.fromDegrees(...s.rectangle) });
-      provider.errorEvent.addEventListener(() => {
-        this._failed();
+      // Cesium's TileProviderError: its error is the request's, with the status code when GIBS answered (404: a tile
+      // it hasn't got), none when no answer came.
+      provider.errorEvent.addEventListener((e) => {
+        if (e?.error?.statusCode) this._answered();
+        else this._failed();
         this._hole(layer);
       });
       return layer;
