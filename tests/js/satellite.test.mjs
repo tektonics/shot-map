@@ -386,11 +386,43 @@ test("asks EUMETSAT for one layer's capabilities, and takes the past 3 hours of 
   assert.deepEqual(layerTimes("<ServiceExceptionReport/>", now), []);
 });
 
-test("each satellite draws its own side of 106.2° W", () => {
-  const [e, w] = SATELLITES.map((s) => s.rectangle);
+test("each satellite draws its own side, halfway to the next: 106.2° W, 37.6° W, 22.75° E", () => {
+  const [east, west, meteosat] = SATELLITES;
+  const [e, w, m] = [east, west, meteosat].map((s) => s.rectangle);
   assert.equal(e[0], w[2]);
   assert.ok(e[0] < -75.2 && e[0] > -137.2);  // between GOES-East's 75.2° W and GOES-West's 137.2° W
   assert.ok(w[0] <= -155.5);  // Hawaii
+  assert.equal(e[2], m[0]);
+  assert.equal(m[0], (east.longitude + meteosat.longitude) / 2);  // 37.6° W
+  assert.equal(m[2], (meteosat.longitude + 45.5) / 2);  // 22.75° E: halfway to Meteosat over the Indian Ocean
+});
+
+test("Meteosat-12 from EUMETSAT: MTG's 10.5 µm pictures, every 10 minutes, under 0°", () => {
+  const meteosat = SATELLITES.find((s) => s.name === "Meteosat-12");
+  assert.equal(meteosat.source, EUMETSAT);
+  assert.equal(meteosat.layer, "mtg_fd:ir105_hrfi");
+  assert.equal(meteosat.longitude, 0);
+  assert.equal(meteosat.step, undefined);  // every 10 minutes, as the GOES
+});
+
+test("Meteosat-12's greys read as GOES-East's temperatures where both see the Atlantic", () => {
+  const { greys } = SATELLITES.find((s) => s.name === "Meteosat-12");
+  // Lighter is colder, all the way.
+  for (let v = 1; v < 256; v++) assert.ok(greys[v] <= greys[v - 1], `grey ${v}`);
+  // GOES-East's medians for some of its greys (45° to 30° W, five times, even patches only).
+  for (const [v, t] of [[5, 29.1], [19, 22.1], [57, 6.2], [89, -8.4], [125, -23.4], [150, -34.6], [182, -48.6],
+    [206, -58.6], [226, -63.6], [250, -74.9]]) {
+    assert.ok(Math.abs(greys[v] - t) <= 1.5, `grey ${v}: ${greys[v]} for ${t}`);
+  }
+  // Its ends: that warm or cold, or more.
+  assert.equal(greys[1], 34);
+  assert.equal(greys[254], -77.5);
+  // Drawn: the warm sea (grey 19) see-through, a high cloud (grey 150) white, a storm top (grey 240) tinted.
+  const rgba = tile(3, 1, (x) => [[19, 19, 19], [150, 150, 150], [240, 240, 240]][x]);
+  cloudsOnly(rgba, 3, 1, (pixels, width, height) => greyTemperatures(pixels, width, height, greys));
+  assert.equal(rgba[3], 0);
+  assert.ok(Math.min(rgba[4], rgba[5], rgba[6]) > 240 && rgba[7] > 180);
+  assert.ok(rgba[10] > rgba[8] && rgba[11] > 220);
 });
 
 // A tile: fn(x, y) gives each pixel's [r, g, b] (or [r, g, b, a]).
@@ -500,8 +532,9 @@ test("the edge of each disc is see-through: farther than 78.5° from the point u
   // GIBS's white and light greys start 79.25° from it at the nearest (measured).
   assert.equal(EDGE, 78.5);
   // GOES-East's east edge near Gao (6/28/32), its north edge under it (6/8/18), the Sahara and Arabia at level 3,
-  // and the whole map at level 0, for both.
-  for (const [s, x, y, level] of [[0, 32, 28, 6], [0, 18, 8, 6], [0, 4, 3, 3], [0, 0, 0, 0], [1, 0, 0, 0]]) {
+  // and the whole map at level 0, for each; Meteosat-12's north edge under it (6/8/32).
+  for (const [s, x, y, level] of [[0, 32, 28, 6], [0, 18, 8, 6], [0, 4, 3, 3], [0, 0, 0, 0], [1, 0, 0, 0], [2, 0, 0, 0],
+    [2, 32, 8, 6]]) {
     const { longitude } = SATELLITES[s], rgba = tile(256, 256, () => [102, 102, 102]);
     hideDiscEdge(rgba, 256, 256, { x, y, level, longitude });
     let hidden = 0, kept = 0;
@@ -630,9 +663,12 @@ function withIndianOcean(t) {
 test("a satellite from EUMETSAT: its times from its capabilities, its tiles from its map server, read by its greys", async (t) => {
   const indian = withIndianOcean(t);
   t.mock.timers.enable({ apis: ["Date"], now: at("2026-12-17T14:00:00Z") });
-  const asked = [];
-  const fetch = answers("2026-12-17T11:00:00Z/2026-12-17T13:40:00Z/PT10M", "2020-08-01T00:00:00.000Z/2026-12-17T13:45:00.000Z/PT15M");
-  t.mock.method(globalThis, "fetch", async (url) => { asked.push(url); return fetch(url); });
+  const asked = [], tens = answers("2026-12-17T11:00:00Z/2026-12-17T13:40:00Z/PT10M");
+  const fifteens = answers("", "2020-08-01T00:00:00.000Z/2026-12-17T13:45:00.000Z/PT15M");
+  t.mock.method(globalThis, "fetch", async (url) => {
+    asked.push(url);
+    return (url.includes("/msg_iodc/") ? fifteens : tens)(url);
+  });
   const layer = new SatelliteLayer({ mode: "loop" });
   await layer._ask();
   assert.ok(asked.includes(capabilitiesUrl("msg_iodc:ir108")));

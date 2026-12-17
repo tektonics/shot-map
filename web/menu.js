@@ -32,7 +32,8 @@ const GRID_HEIGHT = 30;  // metres: the grid's dots float just above the ground
 // The live layers' rows: Loop, Now or Off, and the time of the picture shown.
 const LIVE = {
   radar: { label: "Radar", title: "Live US weather radar: NOAA nowCOAST, from NWS's MRMS mosaic" },
-  satellite: { label: "Satellite", title: "Live clouds, in the infrared: NOAA's GOES-East and GOES-West, from NASA GIBS" },
+  satellite: { label: "Satellite",
+    title: "Live clouds, in the infrared: NOAA's GOES-East and GOES-West, from NASA GIBS, and EUMETSAT's Meteosat-12" },
 };
 
 const two = (n) => String(n).padStart(2, "0");

@@ -1,31 +1,35 @@
-// The satellite, part of the weather: the clouds as NOAA's GOES-East and GOES-West see them in the infrared (ABI
-// band 13, the "clean" longwave window at 10.3 µm), day and night alike, from NASA GIBS's map tiles. Over the map and
-// the weather's colours, under the radar. Set in the weather menu.
-// - Clouds only: GIBS draws the ground too, in its colour scale of how cold each spot is. Each tile is read back to
-//   temperatures in the browser and drawn again: clear sky see-through; clouds whiter and less see-through the
-//   colder, so the higher, their tops; the coldest (below about -50 °C, storm tops) icy blue to violet.
-// - Each satellite draws where it's the nearer: GOES-East (75.2° W) east of 106.2° W, GOES-West (137.2° W) west of
-//   it to the antimeridian. The Americas, the Atlantic, and the Pacific out to Hawaii and Alaska.
+// The satellite, part of the weather: the clouds in the infrared, day and night alike, as NOAA's GOES-East and
+// GOES-West see them (ABI band 13, the "clean" longwave window at 10.3 µm), from NASA GIBS's map tiles, and as
+// EUMETSAT's Meteosat-12 sees them (FCI's 10.5 µm window), from EUMETSAT's map server. Over the map and the weather's
+// colours, under the radar. Set in the weather menu.
+// - Clouds only: GIBS draws the ground too, in its colour scale of how cold each spot is, and EUMETSAT in greys. Each
+//   tile is read back to temperatures in the browser and drawn again: clear sky see-through; clouds whiter and less
+//   see-through the colder, so the higher, their tops; the coldest (below about -50 °C, storm tops) icy blue to
+//   violet.
+// - Each satellite draws where it's the nearest, its side ending halfway to the next: GOES-West (137.2° W) from the
+//   antimeridian to 106.2° W, GOES-East (75.2° W) to 37.6° W, Meteosat-12 (0°) to 22.75° E (halfway to Meteosat over
+//   the Indian Ocean, 45.5° E). The Americas, the Atlantic, Europe and Africa, and the Pacific out to Hawaii and
+//   Alaska.
 // - Not the edge of each satellite's disc: it sees the ground there at a steep slant, and GIBS draws even clear
-//   ground there as cold as the coldest storm tops. Only within 78.5° (great circle) of the point under it: GOES-East
-//   ends about 3° E at the equator, and both about 78.5° N and S under them, less away from them.
-// - A picture every 10 minutes. GIBS lists each about 20 to 30 minutes after it's taken, but some of its tiles still
-//   go missing on and off for minutes after that (seen up to 36 minutes after it was taken). Every 2 minutes it asks
-//   GIBS which pictures it has (DescribeDomains). It uses a picture only once it's 40 minutes old (from when the
-//   satellite took it) and GIBS has listed it for 5 minutes, from the moment the page opens: the newest shown is
-//   about 40 to 50 minutes old.
+//   ground there as cold as the coldest storm tops. Only within 78.5° (great circle) of the point under it: about
+//   78.5° N and S under it, less away from it. EUMETSAT's pictures of Meteosat-12 stop at 77° N and S.
+// - A picture every 10 minutes from each. GIBS lists each about 20 to 30 minutes after it's taken, but some of its
+//   tiles still go missing on and off for minutes after that (seen up to 36 minutes after it was taken). Every 2
+//   minutes it asks GIBS which pictures it has (DescribeDomains), and EUMETSAT (GetCapabilities). It uses a picture
+//   from GIBS only once it's 40 minutes old (from when the satellite took it) and GIBS has listed it for 5 minutes,
+//   from the moment the page opens: the newest shown is about 40 to 50 minutes old.
 // - A frame every 10 minutes on the clock: each satellite's newest picture at or before it, if it's less than a step
 //   (how often that satellite takes one) older, so one taking a picture every 15 minutes shows each in one or two
 //   frames. Only frames every satellite has a picture for, so the parts always match. Loop: the past hour of them.
 //   Now: the newest. How they're shown, and only at the present: live.js, which it shares with the radar.
-// - Pictures from EUMETSAT's map server (WMS) too: it lists each layer's times, and draws them in greys, each
-//   satellite's read back to temperatures by a scale of its own (measured against a neighbour's).
+// - EUMETSAT lists each picture about 20 minutes after it's taken, already whole, and draws it in greys: each
+//   satellite's read back to temperatures by a scale of its own, measured against a neighbour's.
 // - A picture with a tile that still didn't load isn't whole, so never ready: the one before stands in, and Loop
 //   leaves it out. At the next 30-second check it's asked for again (new picture layers, all its tiles anew), till
 //   it loads whole.
-// - A tile GIBS answered for but hasn't got (404) only leaves such a hole. The status line asks whether this computer
-//   is online only for a tile that got no answer at all (offline, DNS, refused), and the line goes once GIBS answers
-//   again (a tile, or which pictures it has).
+// - A tile its source answered for but hasn't got (404) only leaves such a hole. The status line asks whether this
+//   computer is online only for a tile that got no answer at all (offline, DNS, refused), naming its source (NASA
+//   GIBS or EUMETSAT), and the line goes once that source answers again (a tile, or which pictures it has).
 // - Fades out from 150 km above the ground down to 15 km: the pictures are about 2 km a pixel.
 // - Over the light map the clouds are drawn grey, else white clouds would hardly show on it.
 // Copyright 2026 Lono Collective. Licensed under Apache-2.0.
@@ -44,6 +48,8 @@ export const SETTLE_MS = 5 * 60e3;       // and GIBS has listed it this long
 export const FADE = [15e3, 150e3];        // metres above the ground: gone below the first, whole above the second
 const LIGHT_GROUND = 0.6;               // over the light map the clouds are drawn this bright (grey), so they show
 const SPLIT = -106.2;                     // halfway between the two GOES
+const ATLANTIC = -37.6;                   // halfway between GOES-East and Meteosat-12
+const AFRICA = 22.75;                     // halfway between Meteosat-12 and Meteosat over the Indian Ocean (45.5° E)
 const GIBS_CREDIT = "Satellite: NASA GIBS, NOAA GOES-East and GOES-West";
 
 // Where a satellite's pictures come from: its name, for the status line; how to ask it which pictures the satellite
@@ -86,9 +92,16 @@ export const EUMETSAT = {
 // 141° E.
 export const SATELLITES = [
   { name: "GOES-East", layer: "GOES-East_ABI_Band13_Clean_Infrared", longitude: -75.2,
-    rectangle: [SPLIT, -81.3, 7, 81.3] },
+    rectangle: [SPLIT, -81.3, ATLANTIC, 81.3] },
   { name: "GOES-West", layer: "GOES-West_ABI_Band13_Clean_Infrared", longitude: -137.2,
     rectangle: [-180, -81.3, SPLIT, 81.3] },
+  // MTG's FCI, 10.5 µm, the fine (1 km) pictures. Its greys, white the coldest, read as GOES-East's temperatures
+  // where both see the Atlantic at the same slant (45° to 30° W, 5 times of day and night, 1 million pixels of even
+  // patches): within 0.3 °C on average, about 0.44 °C a grey. 1 and 254 are its ends: that warm or cold, or more.
+  { name: "Meteosat-12", source: EUMETSAT, layer: "mtg_fd:ir105_hrfi", longitude: 0,
+    rectangle: [ATLANTIC, -81.3, AFRICA, 81.3],
+    greys: greyScale([[1, 34], [3, 29.5], [25, 20], [49, 9.5], [73, -1], [97, -12], [121, -21.5], [146, -33],
+      [170, -43.5], [194, -53.5], [218, -61], [242, -71.5], [254, -77.5]]) },
 ];
 const sourceOf = (s) => s.source ?? GIBS;
 const stepOf = (s) => s.step ?? STEP_MS;
@@ -340,7 +353,8 @@ function duration(period) {  // PT10M, PT1H, PT30S
 // 2 minutes, so GIBS's cache answers most.
 export function domainsUrl(layer, nowMs) {
   const end = Math.floor(nowMs / ASK_MS) * ASK_MS;
-  return `${GIBS_URL}/1.0.0/${layer}/default/${MATRIX}/all/${timeParameter(end - LOOK_BACK_MS)}--${timeParameter(end)}.xml`;
+  const from = timeParameter(end - LOOK_BACK_MS);
+  return `${GIBS_URL}/1.0.0/${layer}/default/${MATRIX}/all/${from}--${timeParameter(end)}.xml`;
 }
 
 export function tilesUrl(layer, time) {
@@ -356,8 +370,8 @@ export function capabilitiesUrl(layer) {
 // A satellite's picture (ms) for a frame at time (ms), from its times (ms, oldest first) and how often it takes one
 // (step, ms): its newest at or before then, if newer than a step before; else none (undefined).
 export function pictureAt(times, step, time) {
-  for (let i = times.length - 1; i >= 0; i--) if (times[i] <= time) return time - times[i] < step ? times[i] : undefined;
-  return undefined;
+  const newest = times.findLast((t) => t <= time);
+  return time - newest < step ? newest : undefined;
 }
 
 // The times to show (ms, oldest first) from each satellite's times and step ({ times, step }): every 10 minutes on
