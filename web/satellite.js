@@ -22,6 +22,10 @@
 //   (how often that satellite takes one) older, so one taking a picture every 15 minutes shows each in one or two
 //   frames. Only frames every satellite has a picture for, so the parts always match. Loop: the past hour of them.
 //   Now: the newest. How they're shown, and only at the present: live.js, which it shares with the radar.
+// - A satellite with no picture to use (its source has listed nothing from it in the past 3 hours, or nothing yet
+//   old enough) is out: the frames are made from the others, its side is left blank, and the status line names it
+//   and its source. One that's only behind still holds every frame back to its newest. When it's back, the frames
+//   made without it are made again, each standing in till its new one is ready.
 // - EUMETSAT lists each picture about 20 minutes after it's taken, already whole, and draws it in greys: each
 //   satellite's read back to temperatures by a scale of its own, measured against a neighbour's.
 // - A picture with a tile that still didn't load isn't whole, so never ready: the one before stands in, and Loop
@@ -105,6 +109,7 @@ export const SATELLITES = [
 ];
 const sourceOf = (s) => s.source ?? GIBS;
 const stepOf = (s) => s.step ?? STEP_MS;
+const satelliteOf = new WeakMap();  // each picture layer's satellite
 // The edge of each satellite's disc, 81.3° (great circle) from the point under it: it sees the ground there at a
 // steep slant, through so much air that GIBS draws it in its coldest colours, white and light greys, as cold as the
 // coldest storm tops. Measured (both satellites, every zoom, four times of day): those start 79.25° from the point
@@ -375,14 +380,15 @@ export function pictureAt(times, step, time) {
 }
 
 // The times to show (ms, oldest first) from each satellite's times and step ({ times, step }): every 10 minutes on
-// the clock, those every satellite has a picture for, so the parts always match. One that takes a picture every 15
-// minutes shows each in one or two frames. Loop: the past hour of them, back from the newest. Now: the newest. Off:
-// nothing.
+// the clock, those every satellite with any times has a picture for, so the parts always match. One with none is out:
+// the others still draw. One that takes a picture every 15 minutes shows each in one or two frames. Loop: the past
+// hour of them, back from the newest. Now: the newest. Off: nothing.
 export function frameTimes(mode, ...satellites) {
-  if (mode === "off" || !satellites.length) return [];
-  const clock = new Set(satellites.flatMap((s) => s.times.map((t) => Math.floor(t / STEP_MS) * STEP_MS)));
+  const having = satellites.filter((s) => s.times.length);
+  if (mode === "off" || !having.length) return [];
+  const clock = new Set(having.flatMap((s) => s.times.map((t) => Math.floor(t / STEP_MS) * STEP_MS)));
   const all = [...clock].sort((a, b) => a - b)
-    .filter((t) => satellites.every((s) => pictureAt(s.times, s.step, t) !== undefined));
+    .filter((t) => having.every((s) => pictureAt(s.times, s.step, t) !== undefined));
   if (!all.length) return [];
   const newest = all.at(-1);
   return mode === "now" ? [newest] : all.filter((t) => t >= newest - LOOP_MS);
@@ -440,6 +446,26 @@ export class SatelliteLayer extends LiveLayer {
   // old. Checked every 30 seconds (live.js), so a picture is taken as it turns 40 minutes old, between answers too.
   wanted(nowMs) { return this.times ? frameTimes(this.mode, ...this.usable(nowMs)) : []; }
 
+  // The status line's line: why it can't be drawn, else the satellites left out while the others draw, and their
+  // sources.
+  get problem() {
+    if (this.why || !this.times) return this.why;
+    const usable = this.usable(Date.now()), out = SATELLITES.filter((s, i) => !usable[i].times.length);
+    if (!out.length || out.length === SATELLITES.length) return null;
+    const sources = [...new Set(out.map((s) => sourceOf(s).name))];
+    return `Satellite: ${out.map((s) => s.name).join(" and ")} left blank: no picture of the past 3 hours from ` +
+      `${sources.join(" and ")} to show.`;
+  }
+  set problem(line) { this.why = line; }
+
+  // A frame made of other satellites than have a picture for its time now: one was out and is back, or went out.
+  // It's made again (live.js).
+  stale(frame) {
+    const usable = this.usable(Date.now()), made = frame.layers.map((l) => satelliteOf.get(l));
+    return SATELLITES.some((s, i) =>
+      (pictureAt(usable[i].times, usable[i].step, frame.time) !== undefined) !== made.includes(s));
+  }
+
   alpha() { return fade(this.globe.viewer.camera.positionCartographic.height); }
 
   _draw() {
@@ -459,11 +485,12 @@ export class SatelliteLayer extends LiveLayer {
 
   // Every 30 seconds, while it's shown: a picture with holes is asked for again, its picture layers dropped and new
   // ones added, see-through till it's ready. Not sooner, so a tile a source is missing isn't asked for over and over.
+  // Not a stale one: it's made again anew (live.js).
   _check() {
     if (this.globe && this.visible) {
       const layers = this.globe.viewer.imageryLayers;
       for (const f of this.frames) {
-        if (!f.holes) continue;
+        if (!f.holes || this.stale(f)) continue;
         for (const l of f.layers) layers.remove(l, true);
         f.layers = this.pictures(f.time);
         f.holes = false;
@@ -526,11 +553,14 @@ export class SatelliteLayer extends LiveLayer {
     this._sync();
   }
 
-  // One picture from each satellite for the frame at time (ms): each satellite's newest at or before it.
+  // One picture from each satellite that has one for the frame at time (ms): its newest at or before it. None from
+  // one that's out: its source hasn't got the tiles. Before any answer, each satellite's at time.
   pictures(time) {
     const usable = this.times && this.usable(Date.now());
-    return SATELLITES.map((s, i) => {
-      const source = sourceOf(s), at = (usable && pictureAt(usable[i].times, usable[i].step, time)) ?? time;
+    return SATELLITES.flatMap((s, i) => {
+      const at = usable ? pictureAt(usable[i].times, usable[i].step, time) : time;
+      if (at === undefined) return [];
+      const source = sourceOf(s);
       const provider = source.provider(s, at, {
         tilingScheme: new Cesium.WebMercatorTilingScheme(),
         maximumLevel: MAXIMUM_LEVEL,
@@ -542,6 +572,7 @@ export class SatelliteLayer extends LiveLayer {
         return redraw(image, { x, y, level, longitude: s.longitude }, read);
       });
       const layer = new Cesium.ImageryLayer(provider, { rectangle: Cesium.Rectangle.fromDegrees(...s.rectangle) });
+      satelliteOf.set(layer, s);
       // Cesium's TileProviderError: its error is the request's, with the status code when the source answered (404:
       // a tile it hasn't got), none when no answer came.
       provider.errorEvent.addEventListener((e) => {
@@ -549,7 +580,7 @@ export class SatelliteLayer extends LiveLayer {
         else this._failed(source);
         this._hole(layer);
       });
-      return layer;
+      return [layer];
     });
   }
 }

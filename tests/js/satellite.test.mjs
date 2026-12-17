@@ -1,7 +1,8 @@
 // The satellite's rules (web/satellite.js): which picture times it takes from GIBS's and EUMETSAT's answers (Loop,
 // Now, Off), pictures every 10 and 15 minutes together, how it asks, what it does with a picture with a tile that
-// didn't load, when the status line asks whether this computer is online, how GIBS's colours and EUMETSAT's greys read
-// back as temperatures, the edge of each satellite's disc, how those are drawn, and the fade near the ground.
+// didn't load, and with a satellite that has no pictures, what the status line says, how GIBS's colours and
+// EUMETSAT's greys read back as temperatures, the edge of each satellite's disc, how those are drawn, and the fade near
+// the ground.
 // Run: node --test tests/js/
 // satellite.js imports Cesium, which the page loads from its import map; here "cesium" is a stand-in with only what
 // the satellite's picture layers need: a test raises a provider's errorEvent, as Cesium does for a tile that didn't
@@ -97,8 +98,19 @@ test("Loop: the past hour of the pictures both satellites have, back from the ne
 test("Now: the newest both have; Off, or nothing in common: nothing", () => {
   assert.deepEqual(hhmm(frameTimes("now", ...every(10, east, west))), ["21:10"]);
   assert.deepEqual(frameTimes("off", ...every(10, east, west)), []);
-  assert.deepEqual(frameTimes("now", ...every(10, east, [])), []);
+  assert.deepEqual(frameTimes("now", ...every(10, east, [at("2026-12-16T19:20:00Z")])), []);
   assert.deepEqual(frameTimes("loop"), []);
+});
+
+test("a satellite with no picture is out: the frames are the others'; one only behind holds them back", () => {
+  assert.deepEqual(hhmm(frameTimes("loop", ...every(10, east, []))),
+    ["20:20", "20:30", "20:40", "20:50", "21:00", "21:10", "21:20"]);
+  assert.deepEqual(hhmm(frameTimes("now", ...every(10, [], west))), ["21:10"]);
+  assert.deepEqual(hhmm(frameTimes("now", ...every(10, [], west), ...every(15, []))), ["21:10"]);
+  assert.deepEqual(frameTimes("now", ...every(10, [], [])), []);
+  assert.deepEqual(frameTimes("off", ...every(10, east, [])), []);
+  // GOES-West's newest is 19:40: one picture is enough to hold every frame back to it.
+  assert.deepEqual(hhmm(frameTimes("now", ...every(10, east, [at("2026-12-16T19:40:00Z")]))), ["19:40"]);
 });
 
 test("pictures every 15 minutes with ones every 10: a frame every 10 minutes, each with the newest at or before it", () => {
@@ -207,6 +219,21 @@ const failTile = (layer) => layer.imageryProvider.errorEvent.raiseEvent({ error:
 const noAnswer = (layer) => layer.imageryProvider.errorEvent.raiseEvent({ error: { statusCode: undefined } });
 const loadTile = (layer) => layer.imageryProvider.requestImage(0, 0, 0);  // a tile that loads
 const ONLINE = "Satellite: some of it didn't load from NASA GIBS. Is this computer online?";
+// fetch, answering each satellite as its source answers, from its times by its name (GIBS's domain, EUMETSAT's
+// period), which a test can change for the next answer.
+const each = (times) => async (url) => {
+  const s = SATELLITES.find((s) => url.includes(s.layer.replace(":", "/")));
+  return { ok: true, text: async () => (s.source === EUMETSAT ? capabilities : answer)(times[s.name]) };
+};
+// A satellite layer on a stand-in globe at nowIso, after the first answers, each satellite's from times.
+async function onGlobeEach(t, mode, nowIso, times) {
+  t.mock.timers.enable({ apis: ["Date", "setInterval"], now: at(nowIso) });
+  t.mock.method(globalThis, "fetch", each(times));
+  const layer = new SatelliteLayer({ mode }), globe = standInGlobe();
+  await layer._ask();
+  await layer.attach(globe);
+  return { layer, globe };
+}
 const timesOf = (frames) => hhmm(frames.map((f) => f.time));
 
 test("a picture with a tile that didn't load is never ready: Loop leaves it out, the one before standing in", async (t) => {
@@ -361,6 +388,94 @@ test("a tile loading doesn't take away the other satellite lines: GIBS didn't an
   assert.equal(layer.problem, "Satellite: NASA GIBS has no pictures from the past 3 hours.");
   await loadTile(picture);
   assert.equal(layer.problem, "Satellite: NASA GIBS has no pictures from the past 3 hours.");
+});
+
+const ALL = "2026-12-16T19:40:00Z/2026-12-16T21:30:00Z/PT10M";  // a satellite with pictures every 10 minutes to 21:30
+const LOOP = ["20:20", "20:30", "20:40", "20:50", "21:00", "21:10", "21:20"];  // GIBS's loop at 22:00
+const names = (layers) => layers.map((l) => SATELLITES.find((s) => (l.imageryProvider.url ?? l.imageryProvider.options.layers)
+  .includes(s.layer)).name);
+
+test("a satellite with no picture from the past 3 hours is out: the others draw, and get no layer for it", async (t) => {
+  // As on 2026-12-17: GIBS has no GOES pictures, EUMETSAT's Meteosat-12 is current.
+  const { layer, globe } = await onGlobeEach(t, "loop", "2026-12-16T22:00:00Z",
+    { "GOES-East": "", "GOES-West": "", "Meteosat-12": ALL });
+  assert.deepEqual(timesOf(layer.frames), ["20:30", "20:40", "20:50", "21:00", "21:10", "21:20", "21:30"]);
+  // Meteosat-12's picture alone: no tiles asked of GIBS, which hasn't got them, so each is whole once its own load.
+  for (const f of layer.frames) {
+    assert.deepEqual(names(f.layers), ["Meteosat-12"]);
+    assert.equal(f.layers[0].imageryProvider.options.parameters.time, timeParameter(f.time));
+  }
+  globe.done();
+  globe.draw();
+  assert.equal(layer.frames.filter((f) => f.ready).length, 7);
+  assert.ok(layer.current);
+  assert.equal(layer.problem,
+    "Satellite: GOES-East and GOES-West left blank: no picture of the past 3 hours from NASA GIBS to show.");
+});
+
+test("the status line names the satellites left blank and their sources, after a line about being online", async (t) => {
+  const times = { "GOES-East": ALL, "GOES-West": "", "Meteosat-12": "" };
+  const { layer } = await onGlobeEach(t, "now", "2026-12-16T22:00:00Z", times);
+  const out = "Satellite: GOES-West and Meteosat-12 left blank: no picture of the past 3 hours from NASA GIBS and " +
+    "EUMETSAT to show.";
+  assert.equal(layer.problem, out);
+  const [picture] = layer.frames[0].layers;
+  noAnswer(picture);
+  assert.equal(layer.problem, ONLINE);
+  failTile(picture);  // GIBS answers again
+  assert.equal(layer.problem, out);
+  // Every satellite with pictures: no line. None with any: the source of the first has none.
+  Object.assign(times, { "GOES-West": ALL, "Meteosat-12": ALL });
+  await layer._ask();
+  assert.equal(layer.problem, null);
+  Object.assign(times, { "GOES-East": "", "GOES-West": "", "Meteosat-12": "" });
+  await layer._ask();
+  assert.equal(layer.problem, "Satellite: NASA GIBS has no pictures from the past 3 hours.");
+});
+
+test("Now: a satellite back, the frame is made again with it, the one without it shown till the new one is ready", async (t) => {
+  const times = { "GOES-East": "", "GOES-West": ALL, "Meteosat-12": ALL };
+  const { layer, globe } = await onGlobeEach(t, "now", "2026-12-16T22:00:00Z", times);
+  globe.done();
+  globe.draw();
+  const before = layer.current;
+  assert.deepEqual(timesOf([before]), ["21:20"]);
+  assert.deepEqual(names(before.layers), ["GOES-West", "Meteosat-12"]);
+  // GIBS lists GOES-East's pictures again, its gap filled in.
+  times["GOES-East"] = ALL;
+  await layer._ask();
+  globe.draw();
+  assert.deepEqual(timesOf(layer.frames), ["21:20", "21:20"]);
+  const after = layer.frames.find((f) => f !== before);
+  assert.deepEqual(names(after.layers), ["GOES-East", "GOES-West", "Meteosat-12"]);
+  assert.ok(after.layers.every((l) => globe.list.includes(l) && l.alpha === 0));
+  assert.equal(layer.current, before);
+  globe.done();  // the new one loads
+  globe.draw();
+  assert.equal(layer.current, after);
+  assert.deepEqual(layer.frames, [after]);
+  assert.ok(before.layers.every((l) => !globe.list.includes(l)));
+});
+
+test("Loop: a satellite back, every frame is made again with it, each one without it playing till then", async (t) => {
+  const times = { "GOES-East": ALL, "GOES-West": "", "Meteosat-12": ALL };
+  const { layer, globe } = await onGlobeEach(t, "loop", "2026-12-16T22:00:00Z", times);
+  globe.done();
+  const before = [...layer.frames];
+  assert.deepEqual(timesOf(before), LOOP);
+  times["GOES-West"] = ALL;
+  await layer._ask();
+  assert.equal(layer.frames.length, 2 * LOOP.length);
+  assert.deepEqual(layer.frames.filter((f) => f.ready), before);  // the loop plays on with these
+  // One of them with a tile that didn't load: dropped at the check, not asked for again, its new one still loading.
+  failTile(before[0].layers[0]);
+  t.mock.timers.tick(30e3);
+  assert.ok(!layer.frames.includes(before[0]));
+  assert.deepEqual(layer.frames.filter((f) => f.ready), before.slice(1));
+  globe.done();
+  assert.deepEqual(timesOf(layer.frames), LOOP);
+  assert.ok(layer.frames.every((f) => f.ready && f.layers.length === 3));
+  assert.ok(before.every((f) => f.layers.every((l) => !globe.list.includes(l))));
 });
 
 test("asks GIBS for the 3 hours before now, the same for every viewer in the same 2 minutes", () => {
@@ -727,6 +842,8 @@ test("a source that didn't answer, or has no pictures, is named; another source 
   globalThis.fetch.mock.mockImplementation(answers("2026-12-16T19:40:00Z/2026-12-16T21:20:00Z/PT10M",
     "2020-08-01T00:00:00.000Z/2026-12-16T18:00:00.000Z/PT15M"));
   await layer._ask();
-  assert.equal(layer.problem, "Satellite: EUMETSAT has no pictures from the past 3 hours.");
+  // The GOES still draw.
+  assert.equal(layer.problem,
+    "Satellite: Meteosat-12 and Meteosat-9 left blank: no picture of the past 3 hours from EUMETSAT to show.");
   assert.equal(GIBS.name, "NASA GIBS");
 });

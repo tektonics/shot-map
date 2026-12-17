@@ -72,9 +72,12 @@ export class LiveLayer {
   pictures(time) { return []; }
   // how strong the picture shown is drawn, from 0 to 1;
   alpha() { return 1; }
-  // and whether a picture (frame) is whole, so ready once the globe has every tile it needs. The radar's always is,
+  // whether a picture (frame) is whole, so ready once the globe has every tile it needs. The radar's always is,
   // even with tiles that didn't load; the satellite's isn't if any didn't.
   whole(frame) { return true; }
+  // and whether a picture (frame) is stale, so made again: the satellite's, made without a satellite that was out
+  // and is back. The radar's never is.
+  stale(frame) { return false; }
 
   get show() { return this._show; }
   set show(on) {  // off (the weather's switch): nothing drawn, no tiles asked for
@@ -135,15 +138,21 @@ export class LiveLayer {
     if (!this.globe) return;
     const layers = this.globe.viewer.imageryLayers;
     const wanted = this.visible ? this.wanted(Date.now()) : [];
-    for (const time of wanted) if (!this.frames.some((f) => f.time === time)) this._add(time);
+    // Each time's picture, unless it's stale: then a new one is made for it.
+    const stale = new Set(this.frames.filter((f) => this.stale(f)));
+    const made = (time) => this.frames.find((f) => f.time === time && !stale.has(f));
+    for (const time of wanted) if (!made(time)) this._add(time);
     this.frames.sort((a, b) => a.time - b.time);
-    // The newest ready picture stays, standing in, while a newer one loads.
+    // The newest ready picture stays, standing in, while a newer one loads. A stale one that's ready stays while its
+    // new one loads.
     const ready = this.frames.filter((f) => f.ready);
-    const standIn = ready.length && !this.frames.find((f) => f.time === wanted.at(-1))?.ready ? ready.at(-1) : null;
+    const standIn = ready.length && !made(wanted.at(-1))?.ready ? ready.at(-1) : null;
     // Hidden by the clock or the weather's switch, the pictures stay (asking for nothing) for when it's back; Off
     // drops them.
     this.frames = this.frames.filter((f) => {
-      const keep = this.visible ? wanted.includes(f.time) || f === standIn : this.mode !== "off";
+      const keep = this.visible
+        ? f === standIn || wanted.includes(f.time) && (f === made(f.time) || f.ready && !made(f.time).ready)
+        : this.mode !== "off";
       if (!keep) for (const l of f.layers) layers.remove(l, true);
       return keep;
     });

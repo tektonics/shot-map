@@ -108,6 +108,8 @@ Map styles:
   for 5 minutes: the newest is about 40 to 50 minutes old. EUMETSAT lists each about 20 minutes after it's taken,
   already whole; Meteosat-12's is shown from the same time as the GOES pictures. One with a tile that still didn't
   load is asked for again at the next 30-second check; the one before shows till it loads whole.
+- When a source has no pictures from a satellite in the past 3 hours, that satellite's side is left blank and the
+  others are still drawn. The status line says which, and from where.
 - It fades out from 150 km above the ground down to 15 km: the pictures are about 2 km a pixel.
 - Radar: NOAA's live US weather radar mosaic (MRMS base reflectivity), from NOAA nowCOAST's map service, partly
   see-through, over the clouds.
