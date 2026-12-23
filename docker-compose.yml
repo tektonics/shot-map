@@ -22,7 +22,7 @@ services:
   # The map drawer: tileserver-gl's own image, unchanged, pinned to the build tried with this app. No port of its
   # own: the web service passes /gl/ to it. Its settings (data/map-pictures) are written by get-maps.py.
   map-pictures:
-    image: maptiler/tileserver-gl:v5.7.0@sha256:24d0364e1d40da0ae3fb3269f617c26e36a883ad4b7454e5c4064a8795bfc807
+    image: maptiler/tileserver-gl:v5.8.0@sha256:927d17fd850e406a837dfb7ea9028c92ab25acc84a6a9d300a6d2c0fddd32102
     volumes:
       - ./data/map-pictures:/data:ro
       - ./data/maps:/maps:ro
