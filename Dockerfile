@@ -34,7 +34,7 @@ RUN mvn -q -B package -DskipTests \
  && mkdir /opt/grib2json \
  && tar -xzf target/grib2json-*.tar.gz -C /opt/grib2json --strip-components=1
 
-FROM nginx:1.30-alpine
+FROM nginx:1.31-alpine
 ARG CESIUM_VERSION
 RUN apk add --no-cache python3 openjdk8-jre-base
 ENV JAVA_HOME=/usr/lib/jvm/java-1.8-openjdk
