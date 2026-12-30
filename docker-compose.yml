@@ -32,7 +32,7 @@ services:
 
   # Downloads state maps and writes the map settings: docker compose run --rm get-maps --list
   get-maps:
-    image: python:3.13-alpine
+    image: python:3.15-alpine
     profiles: ["tools"]
     environment:
       DATA_DIR: /data
